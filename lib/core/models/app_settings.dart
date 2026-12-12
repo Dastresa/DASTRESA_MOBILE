@@ -1,0 +1,227 @@
+import 'dart:convert';
+
+enum AppLanguage { fa, en }
+
+extension AppLanguageX on AppLanguage {
+  String get code => this == AppLanguage.fa ? 'fa' : 'en';
+  String get label => this == AppLanguage.fa ? 'فارسی' : 'English';
+}
+
+enum ReaderThemeId { light, sepia, dark, highContrast }
+
+extension ReaderThemeX on ReaderThemeId {
+  String get id => name;
+}
+
+class QuickContact {
+  const QuickContact({
+    required this.id,
+    required this.name,
+    required this.phone,
+    this.photoPath,
+  });
+
+  final String id;
+  final String name;
+  final String phone;
+  final String? photoPath;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'phone': phone,
+        if (photoPath != null) 'photoPath': photoPath,
+      };
+
+  factory QuickContact.fromJson(Map<String, dynamic> json) => QuickContact(
+        id: json['id'] as String? ?? '',
+        name: json['name'] as String? ?? '',
+        phone: json['phone'] as String? ?? '',
+        photoPath: json['photoPath'] as String?,
+      );
+}
+
+class RecentDocument {
+  const RecentDocument({
+    required this.path,
+    required this.title,
+    required this.lastPage,
+    required this.lastOpenedAt,
+  });
+
+  final String path;
+  final String title;
+
+  /// 1-based page number.
+  final int lastPage;
+  final DateTime lastOpenedAt;
+
+  RecentDocument copyWith({int? lastPage, String? title, DateTime? lastOpenedAt}) {
+    return RecentDocument(
+      path: path,
+      title: title ?? this.title,
+      lastPage: lastPage ?? this.lastPage,
+      lastOpenedAt: lastOpenedAt ?? this.lastOpenedAt,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'path': path,
+        'title': title,
+        'lastPage': lastPage,
+        'lastOpenedAt': lastOpenedAt.toIso8601String(),
+      };
+
+  factory RecentDocument.fromJson(Map<String, dynamic> json) => RecentDocument(
+        path: json['path'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        lastPage: (json['lastPage'] as num?)?.toInt() ?? 1,
+        lastOpenedAt:
+            DateTime.tryParse(json['lastOpenedAt'] as String? ?? '') ??
+                DateTime.fromMillisecondsSinceEpoch(0),
+      );
+}
+
+class AppSettings {
+  const AppSettings({
+    this.onboardingComplete = false,
+    this.language = AppLanguage.fa,
+    this.profileId = 'focus',
+    this.themeId = ReaderThemeId.sepia,
+    this.fontScale = 1.35,
+    this.lineHeight = 1.9,
+    this.paragraphSpacing = 18,
+    this.readerMargin = 20,
+    this.invertPdf = false,
+    this.highContrastPdf = false,
+    this.showReadingRuler = false,
+    this.rulerHeightFraction = 0.12,
+    this.autoAdvancePages = true,
+    this.ttsPreload = true,
+    this.contacts = const [],
+    this.recentDocuments = const [],
+  });
+
+  final bool onboardingComplete;
+  final AppLanguage language;
+  final String profileId;
+  final ReaderThemeId themeId;
+  final double fontScale;
+  final double lineHeight;
+  final double paragraphSpacing;
+  final double readerMargin;
+  final bool invertPdf;
+  final bool highContrastPdf;
+  final bool showReadingRuler;
+  final double rulerHeightFraction;
+  final bool autoAdvancePages;
+  final bool ttsPreload;
+  final List<QuickContact> contacts;
+  final List<RecentDocument> recentDocuments;
+
+  bool get isRtl => language == AppLanguage.fa;
+  String get localeCode => language.code;
+
+  AppSettings copyWith({
+    bool? onboardingComplete,
+    AppLanguage? language,
+    String? profileId,
+    ReaderThemeId? themeId,
+    double? fontScale,
+    double? lineHeight,
+    double? paragraphSpacing,
+    double? readerMargin,
+    bool? invertPdf,
+    bool? highContrastPdf,
+    bool? showReadingRuler,
+    double? rulerHeightFraction,
+    bool? autoAdvancePages,
+    bool? ttsPreload,
+    List<QuickContact>? contacts,
+    List<RecentDocument>? recentDocuments,
+  }) {
+    return AppSettings(
+      onboardingComplete: onboardingComplete ?? this.onboardingComplete,
+      language: language ?? this.language,
+      profileId: profileId ?? this.profileId,
+      themeId: themeId ?? this.themeId,
+      fontScale: fontScale ?? this.fontScale,
+      lineHeight: lineHeight ?? this.lineHeight,
+      paragraphSpacing: paragraphSpacing ?? this.paragraphSpacing,
+      readerMargin: readerMargin ?? this.readerMargin,
+      invertPdf: invertPdf ?? this.invertPdf,
+      highContrastPdf: highContrastPdf ?? this.highContrastPdf,
+      showReadingRuler: showReadingRuler ?? this.showReadingRuler,
+      rulerHeightFraction: rulerHeightFraction ?? this.rulerHeightFraction,
+      autoAdvancePages: autoAdvancePages ?? this.autoAdvancePages,
+      ttsPreload: ttsPreload ?? this.ttsPreload,
+      contacts: contacts ?? this.contacts,
+      recentDocuments: recentDocuments ?? this.recentDocuments,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'onboardingComplete': onboardingComplete,
+        'language': language.code,
+        'profileId': profileId,
+        'themeId': themeId.name,
+        'fontScale': fontScale,
+        'lineHeight': lineHeight,
+        'paragraphSpacing': paragraphSpacing,
+        'readerMargin': readerMargin,
+        'invertPdf': invertPdf,
+        'highContrastPdf': highContrastPdf,
+        'showReadingRuler': showReadingRuler,
+        'rulerHeightFraction': rulerHeightFraction,
+        'autoAdvancePages': autoAdvancePages,
+        'ttsPreload': ttsPreload,
+        'contacts': contacts.map((c) => c.toJson()).toList(),
+        'recentDocuments': recentDocuments.map((d) => d.toJson()).toList(),
+      };
+
+  static AppSettings fromJson(Map<String, dynamic> json) {
+    final themeName = json['themeId'] as String? ?? ReaderThemeId.sepia.name;
+    final languageCode = json['language'] as String? ?? 'fa';
+    return AppSettings(
+      onboardingComplete: json['onboardingComplete'] as bool? ?? false,
+      language: languageCode == 'en' ? AppLanguage.en : AppLanguage.fa,
+      profileId: json['profileId'] as String? ?? 'focus',
+      themeId: ReaderThemeId.values.firstWhere(
+        (t) => t.name == themeName,
+        orElse: () => ReaderThemeId.sepia,
+      ),
+      fontScale: (json['fontScale'] as num?)?.toDouble() ?? 1.35,
+      lineHeight: (json['lineHeight'] as num?)?.toDouble() ?? 1.9,
+      paragraphSpacing: (json['paragraphSpacing'] as num?)?.toDouble() ?? 18,
+      readerMargin: (json['readerMargin'] as num?)?.toDouble() ?? 20,
+      invertPdf: json['invertPdf'] as bool? ?? false,
+      highContrastPdf: json['highContrastPdf'] as bool? ?? false,
+      showReadingRuler: json['showReadingRuler'] as bool? ?? false,
+      rulerHeightFraction:
+          (json['rulerHeightFraction'] as num?)?.toDouble() ?? 0.12,
+      autoAdvancePages: json['autoAdvancePages'] as bool? ?? true,
+      ttsPreload: json['ttsPreload'] as bool? ?? true,
+      contacts: ((json['contacts'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => QuickContact.fromJson(e.cast<String, dynamic>()))
+          .toList(growable: false),
+      recentDocuments: ((json['recentDocuments'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((e) => RecentDocument.fromJson(e.cast<String, dynamic>()))
+          .toList(growable: false),
+    );
+  }
+
+  String encode() => jsonEncode(toJson());
+
+  static AppSettings decode(String source) {
+    try {
+      final decoded = jsonDecode(source);
+      if (decoded is Map<String, dynamic>) return AppSettings.fromJson(decoded);
+      if (decoded is Map) return AppSettings.fromJson(decoded.cast<String, dynamic>());
+    } catch (_) {
+      // Corrupt settings fall back to safe defaults rather than crashing.
+    }
+    return const AppSettings();
+  }
+}

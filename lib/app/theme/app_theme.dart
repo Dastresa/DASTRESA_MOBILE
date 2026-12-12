@@ -1,0 +1,379 @@
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show CupertinoPageTransitionsBuilder;
+import 'package:material_ui/material_ui.dart';
+
+import '../../core/models/app_settings.dart';
+
+class ReaderPalette {
+  const ReaderPalette({
+    required this.background,
+    required this.surface,
+    required this.text,
+    required this.mutedText,
+    required this.accent,
+    required this.divider,
+    required this.isDark,
+  });
+
+  final Color background;
+  final Color surface;
+  final Color text;
+  final Color mutedText;
+  final Color accent;
+  final Color divider;
+  final bool isDark;
+
+  static ReaderPalette of(ReaderThemeId id) {
+    switch (id) {
+      case ReaderThemeId.light:
+        return const ReaderPalette(
+          background: Color(0xFFF7F9FC),
+          surface: Color(0xFFFFFFFF),
+          text: Color(0xFF16202A),
+          mutedText: Color(0xFF4D5B6A),
+          accent: Color(0xFF0F6B63),
+          divider: Color(0xFFD7DEE8),
+          isDark: false,
+        );
+      case ReaderThemeId.sepia:
+        return const ReaderPalette(
+          background: Color(0xFFF4ECDD),
+          surface: Color(0xFFFFF9EE),
+          text: Color(0xFF2E2A22),
+          mutedText: Color(0xFF5D5445),
+          accent: Color(0xFF7B5A2B),
+          divider: Color(0xFFE0D3BC),
+          isDark: false,
+        );
+      case ReaderThemeId.dark:
+        return const ReaderPalette(
+          background: Color(0xFF11161C),
+          surface: Color(0xFF1A232D),
+          text: Color(0xFFE8EEF6),
+          mutedText: Color(0xFFADBACB),
+          accent: Color(0xFF7FD1C4),
+          divider: Color(0xFF2C3947),
+          isDark: true,
+        );
+      case ReaderThemeId.highContrast:
+        return const ReaderPalette(
+          background: Color(0xFF000000),
+          surface: Color(0xFF0A0A0A),
+          text: Color(0xFFFFE066),
+          mutedText: Color(0xFFFFF3BF),
+          accent: Color(0xFFFFD000),
+          divider: Color(0xFF6B5B00),
+          isDark: true,
+        );
+    }
+  }
+
+  TextStyle bodyStyle({
+    double fontScale = 1.35,
+    double lineHeight = 1.9,
+  }) {
+    return TextStyle(
+      fontFamily: 'Vazirmatn',
+      fontSize: 18 * fontScale,
+      height: lineHeight,
+      color: text,
+      fontWeight: FontWeight.w400,
+    );
+  }
+}
+
+ColorScheme _schemeFor(ReaderPalette p) {
+  final brightness = p.isDark ? Brightness.dark : Brightness.light;
+  return ColorScheme(
+    brightness: brightness,
+    primary: p.accent,
+    onPrimary: p.isDark ? Colors.black : Colors.white,
+    secondary: p.isDark ? const Color(0xFF9DD9CF) : const Color(0xFF3C6E67),
+    onSecondary: p.isDark ? Colors.black : Colors.white,
+    error: p.isDark ? const Color(0xFFFF8A80) : const Color(0xFF9B1C1C),
+    onError: p.isDark ? Colors.black : Colors.white,
+    surface: p.surface,
+    onSurface: p.text,
+    onSurfaceVariant: p.mutedText,
+    outline: p.divider,
+    outlineVariant: p.divider,
+    shadow: p.isDark ? Colors.black : const Color(0x33000000),
+    scrim: Colors.black54,
+    inverseSurface: p.text,
+    onInverseSurface: p.background,
+    inversePrimary: p.accent,
+  );
+}
+
+ThemeData buildAppTheme(ReaderThemeId themeId) {
+  final palette = ReaderPalette.of(themeId);
+  final base = ThemeData(
+    useMaterial3: true,
+    brightness: palette.isDark ? Brightness.dark : Brightness.light,
+    fontFamily: 'Vazirmatn',
+    colorScheme: _schemeFor(palette),
+    scaffoldBackgroundColor: palette.background,
+  );
+
+  const tapSize = Size(56, 56);
+  const rounded = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(18)),
+  );
+
+  return base.copyWith(
+    canvasColor: palette.background,
+    cardColor: palette.surface,
+    dividerColor: palette.divider,
+    textTheme: base.textTheme.copyWith(
+      displaySmall: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 38,
+        fontWeight: FontWeight.w700,
+        color: palette.text,
+        height: 1.3,
+      ),
+      headlineMedium: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 30,
+        fontWeight: FontWeight.w700,
+        color: palette.text,
+        height: 1.35,
+      ),
+      headlineSmall: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 24,
+        fontWeight: FontWeight.w600,
+        color: palette.text,
+        height: 1.4,
+      ),
+      titleLarge: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        color: palette.text,
+        height: 1.4,
+      ),
+      titleMedium: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 19,
+        fontWeight: FontWeight.w600,
+        color: palette.text,
+        height: 1.4,
+      ),
+      bodyLarge: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 18,
+        color: palette.text,
+        height: 1.6,
+      ),
+      bodyMedium: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 16,
+        color: palette.text,
+        height: 1.55,
+      ),
+      labelLarge: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+        color: palette.text,
+      ),
+      bodySmall: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 14,
+        color: palette.mutedText,
+        height: 1.5,
+      ),
+    ),
+    appBarTheme: AppBarTheme(
+      backgroundColor: palette.background,
+      foregroundColor: palette.text,
+      elevation: 0,
+      scrolledUnderElevation: 0.5,
+      surfaceTintColor: Colors.transparent,
+      centerTitle: false,
+      titleTextStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        color: palette.text,
+      ),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: ElevatedButton.styleFrom(
+        backgroundColor: palette.accent,
+        foregroundColor: palette.isDark ? Colors.black : Colors.white,
+        minimumSize: tapSize,
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 16),
+        shape: rounded,
+        textStyle: const TextStyle(
+          fontFamily: 'Vazirmatn',
+          fontSize: 18,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(
+        foregroundColor: palette.text,
+        minimumSize: tapSize,
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        side: BorderSide(color: palette.divider, width: 1.4),
+        shape: rounded,
+        textStyle: const TextStyle(
+          fontFamily: 'Vazirmatn',
+          fontSize: 17,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        foregroundColor: palette.accent,
+        minimumSize: const Size(48, 48),
+        textStyle: const TextStyle(
+          fontFamily: 'Vazirmatn',
+          fontSize: 16,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(
+        minimumSize: const Size(48, 48),
+        foregroundColor: palette.text,
+      ),
+    ),
+    cardTheme: CardThemeData(
+      color: palette.surface,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: palette.divider, width: 1),
+      ),
+    ),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: palette.surface,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: palette.divider),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: palette.divider),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(16),
+        borderSide: BorderSide(color: palette.accent, width: 2),
+      ),
+      labelStyle: TextStyle(color: palette.mutedText, fontSize: 16),
+      hintStyle: TextStyle(color: palette.mutedText, fontSize: 16),
+    ),
+    switchTheme: SwitchThemeData(
+      thumbColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? palette.accent
+            : palette.mutedText,
+      ),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) => states.contains(WidgetState.selected)
+            ? palette.accent.withValues(alpha: 0.45)
+            : palette.divider,
+      ),
+      trackOutlineColor: WidgetStateProperty.all(palette.divider),
+    ),
+    sliderTheme: base.sliderTheme.copyWith(
+      activeTrackColor: palette.accent,
+      inactiveTrackColor: palette.divider,
+      thumbColor: palette.accent,
+      overlayColor: palette.accent.withValues(alpha: 0.12),
+      year2023: false,
+    ),
+    chipTheme: base.chipTheme.copyWith(
+      backgroundColor: palette.surface,
+      selectedColor: palette.accent.withValues(alpha: 0.2),
+      side: BorderSide(color: palette.divider),
+      labelStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        color: palette.text,
+        fontSize: 16,
+      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      backgroundColor: palette.isDark ? palette.surface : const Color(0xFF24313D),
+      contentTextStyle: const TextStyle(
+        fontFamily: 'Vazirmatn',
+        color: Colors.white,
+        fontSize: 16,
+      ),
+      behavior: SnackBarBehavior.floating,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    dialogTheme: DialogThemeData(
+      backgroundColor: palette.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      titleTextStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+        color: palette.text,
+      ),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 17,
+        height: 1.6,
+        color: palette.text,
+      ),
+    ),
+    bottomSheetTheme: BottomSheetThemeData(
+      backgroundColor: palette.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: palette.surface,
+      indicatorColor: palette.accent.withValues(alpha: 0.18),
+      labelTextStyle: WidgetStatePropertyAll(
+        TextStyle(
+          fontFamily: 'Vazirmatn',
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+          color: palette.text,
+        ),
+      ),
+      height: 72,
+    ),
+    pageTransitionsTheme: const PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+      },
+    ),
+  );
+}
+
+/// Color matrix that inverts rendered PDF pixels for night reading.
+const List<double> invertColorMatrix = [
+  -1, 0, 0, 0, 255,
+  0, -1, 0, 0, 255,
+  0, 0, -1, 0, 255,
+  0, 0, 0, 1, 0,
+];
+
+/// Grayscale + contrast boost used by the low-vision profile.
+const List<double> highContrastColorMatrix = [
+  1.5, 1.5, 1.5, 0, -190,
+  1.5, 1.5, 1.5, 0, -190,
+  1.5, 1.5, 1.5, 0, -190,
+  0, 0, 0, 1, 0,
+];

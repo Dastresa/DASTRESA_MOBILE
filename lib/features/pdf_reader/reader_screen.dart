@@ -1,0 +1,979 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:pdfrx/pdfrx.dart';
+
+import '../../app/localization/app_strings.dart';
+import '../../app/providers.dart';
+import '../../app/theme/app_theme.dart';
+import '../../core/contracts/speech_engine.dart';
+import '../../core/contracts/summary_provider.dart';
+import '../../core/models/app_settings.dart';
+import '../../core/utils/persian_text.dart';
+import '../summary/summary_sheet.dart';
+import 'reading_ruler.dart';
+import 'reflow_view.dart';
+
+class ReaderScreen extends ConsumerStatefulWidget {
+  const ReaderScreen({
+    super.key,
+    required this.path,
+    required this.title,
+    this.initialPage = 1,
+  });
+
+  final String path;
+  final String title;
+  final int initialPage;
+
+  @override
+  ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
+}
+
+enum _ReaderMenuAction {
+  toc,
+  jump,
+  ruler,
+  invert,
+  contrast,
+  summarize,
+  summarizeRest,
+  focusMode,
+}
+
+class _ReaderScreenState extends ConsumerState<ReaderScreen> {
+  final PdfViewerController _pdfController = PdfViewerController();
+  final Map<int, String> _pageTexts = {};
+  final Set<int> _extracting = {};
+
+  PdfDocument? _document;
+  StreamSubscription<SpeechState>? _speechSubscription;
+  Timer? _saveTimer;
+  Timer? _pageTextTimer;
+
+  int _page = 1;
+  int _pageCount = 0;
+  bool _loading = true;
+  bool _reflow = false;
+  bool _chromeVisible = true;
+  bool _autoContinue = false;
+  bool _advancing = false;
+  String? _error;
+  String? _lastNotice;
+  double _rulerFraction = 0.32;
+  SpeechState _speech = const SpeechState();
+
+  @override
+  void initState() {
+    super.initState();
+    _page = widget.initialPage < 1 ? 1 : widget.initialPage;
+    _pdfController.addListener(_handleViewerPageChanged);
+
+    final engine = ref.read(speechEngineProvider);
+    _speech = engine.state;
+    _speechSubscription = engine.states.listen(_handleSpeechState);
+
+    _openDocument();
+  }
+
+  Future<void> _openDocument() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+
+    if (!File(widget.path).existsSync()) {
+      setState(() {
+        _loading = false;
+        _error = context.strings['home_file_missing'];
+      });
+      return;
+    }
+
+    try {
+      final document = await PdfDocument.openFile(widget.path);
+      if (!mounted) {
+        document.dispose();
+        return;
+      }
+      final previous = _document;
+      setState(() {
+        _document = document;
+        _pageCount = document.pages.length;
+        _page = widget.initialPage.clamp(1, _pageCount);
+        _loading = false;
+        _pageTexts.clear();
+        _extracting.clear();
+      });
+      if (previous != null && !identical(previous, document)) {
+        previous.dispose();
+      }
+      _rememberPosition(immediate: true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _jumpToPage(_page, announce: false);
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = context.strings['reader_open_failed'];
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _saveTimer?.cancel();
+    _pageTextTimer?.cancel();
+    _speechSubscription?.cancel();
+    _pdfController.removeListener(_handleViewerPageChanged);
+    _document?.dispose();
+    ref.read(speechEngineProvider).stop();
+    super.dispose();
+  }
+
+  void _handleViewerPageChanged() {
+    if (!mounted || _pageCount == 0) return;
+    final number = _pdfController.pageNumber;
+    if (number == null || number < 1 || number > _pageCount) return;
+    if (number == _page) return;
+
+    setState(() {
+      _page = number;
+      if (!_advancing) _autoContinue = false;
+    });
+    _rememberPosition();
+    if (_reflow) _ensurePageText(number);
+  }
+
+  void _handleSpeechState(SpeechState next) {
+    if (!mounted) return;
+    final wasBusy = _speech.isBusy;
+    setState(() => _speech = next);
+
+    if (next.message != null && next.message != _lastNotice) {
+      _lastNotice = next.message;
+      _showMessage(context.strings[next.message!]);
+    }
+    if (next.error != null) {
+      _showMessage(context.strings['reader_tts_fallback']);
+      return;
+    }
+
+    if (wasBusy && !next.isBusy && _autoContinue) {
+      if (_page < _pageCount) {
+        unawaited(_continueToNextPage());
+      } else {
+        _autoContinue = false;
+      }
+    }
+  }
+
+  Future<void> _continueToNextPage() async {
+    if (!_autoContinue || !mounted) return;
+    final next = _page + 1;
+    if (next > _pageCount) {
+      _autoContinue = false;
+      return;
+    }
+
+    _advancing = true;
+    await _jumpToPage(next, announce: false);
+    final text = await _ensurePageText(next);
+    _advancing = false;
+    if (!mounted || !_autoContinue) return;
+
+    if (text.trim().isEmpty) {
+      unawaited(_continueToNextPage());
+      return;
+    }
+    await ref.read(speechEngineProvider).speak(
+          text,
+          prefetch: ref.read(settingsControllerProvider).ttsPreload,
+          title: widget.title,
+          subtitle: '${context.strings['page']} ${toPersianDigits('$next')}',
+        );
+  }
+
+  Future<void> _jumpToPage(int page, {bool announce = true}) async {
+    final target = page.clamp(1, _pageCount == 0 ? 1 : _pageCount);
+    try {
+      await _pdfController.goToPage(pageNumber: target);
+    } catch (_) {
+      // The viewer may not be attached yet; the page text still loads below.
+    }
+    if (!mounted) return;
+    setState(() => _page = target);
+    _rememberPosition();
+    if (_reflow) await _ensurePageText(target);
+    if (announce && mounted) {
+      await SemanticsService.sendAnnouncement(
+        View.of(context),
+        '${context.strings['page']} ${toPersianDigits('$target')}',
+        TextDirection.rtl,
+      );
+    }
+  }
+
+  Future<String> _ensurePageText(int page) async {
+    final cached = _pageTexts[page];
+    if (cached != null) return cached;
+    final document = _document;
+    if (document == null || page < 1 || page > _pageCount) return '';
+
+    if (_extracting.contains(page)) {
+      // Wait for the in-flight extraction.
+      while (_extracting.contains(page)) {
+        await Future<void>.delayed(const Duration(milliseconds: 80));
+      }
+      return _pageTexts[page] ?? '';
+    }
+
+    setState(() => _extracting.add(page));
+    try {
+      final pageText = await document.pages[page - 1]
+          .loadStructuredText(ensureLoaded: true);
+      final text = pageText.fullText.trim();
+      if (!mounted) return text;
+      setState(() {
+        _pageTexts[page] = text;
+        _extracting.remove(page);
+        if (_pageTexts.length > 12) {
+          _pageTexts.remove(_pageTexts.keys.first);
+        }
+      });
+      return text;
+    } catch (_) {
+      if (mounted) {
+        setState(() => _extracting.remove(page));
+        _showMessage(context.strings['reader_extract_failed']);
+      }
+      return '';
+    }
+  }
+
+  Future<String> _collectText({required bool rest}) async {
+    final last = rest ? _pageCount : _page;
+    final buffer = StringBuffer();
+    var pages = 0;
+    for (var page = _page; page <= last; page++) {
+      final text = await _ensurePageText(page);
+      if (text.isNotEmpty) buffer.writeln(text);
+      pages++;
+      if (pages >= 12 || buffer.length >= 30000) break;
+    }
+    return buffer.toString().trim();
+  }
+
+  Future<void> _toggleSpeech() async {
+    final engine = ref.read(speechEngineProvider);
+    if (_speech.isBusy) {
+      _autoContinue = false;
+      await engine.stop();
+      return;
+    }
+
+    final text = await _ensurePageText(_page);
+    if (!mounted) return;
+    if (text.trim().isEmpty) {
+      _showMessage(context.strings['reader_no_text']);
+      return;
+    }
+
+    final settings = ref.read(settingsControllerProvider);
+    _autoContinue = settings.autoAdvancePages;
+    unawaited(
+      engine.speak(
+        text,
+        prefetch: settings.ttsPreload,
+        title: widget.title,
+        subtitle: '${context.strings['page']} ${toPersianDigits('$_page')}',
+      ),
+    );
+  }
+
+  Future<void> _togglePause() async {
+    final engine = ref.read(speechEngineProvider);
+    if (_speech.isPaused) {
+      await engine.resume();
+    } else {
+      await engine.pause();
+    }
+  }
+
+  Future<void> _showSummary({required bool rest}) async {
+    final settings = ref.read(settingsControllerProvider);
+    final scope = rest
+        ? context.strings['summary_scope_rest']
+        : context.strings['summary_scope_page'];
+    _autoContinue = false;
+    await ref.read(speechEngineProvider).stop();
+    if (!mounted) return;
+
+    await showSummarySheet(
+      context,
+      title: '${widget.title} · $scope',
+      summarize: () async {
+        final text = await _collectText(rest: rest);
+        if (text.trim().isEmpty) {
+          throw const SummaryException('text_too_short');
+        }
+        return ref.read(summaryProvider).summarize(
+              title: widget.title,
+              text: text,
+              locale: settings.localeCode,
+            );
+      },
+    );
+  }
+
+  Future<void> _askJump() async {
+    final strings = context.strings;
+    final controller = TextEditingController(text: '$_page');
+    final result = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(strings['reader_jump']),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: InputDecoration(
+            labelText: strings['reader_jump_hint'],
+            helperText: '1 – $_pageCount',
+          ),
+          onSubmitted: (value) => Navigator.pop(
+            context,
+            int.tryParse(value.replaceAll(RegExp(r'[^0-9]'), '')),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(strings['cancel']),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(
+              context,
+              int.tryParse(controller.text.replaceAll(RegExp(r'[^0-9]'), '')),
+            ),
+            child: Text(strings['reader_go']),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (result == null || !mounted) return;
+    if (result < 1 || result > _pageCount) {
+      _showMessage(strings['reader_page_out_of_range']);
+      return;
+    }
+    await _jumpToPage(result);
+  }
+
+  void _rememberPosition({bool immediate = false}) {
+    _saveTimer?.cancel();
+    void save() {
+      if (!mounted) return;
+      ref.read(settingsControllerProvider.notifier).rememberDocument(
+            path: widget.path,
+            title: widget.title,
+            page: _page,
+          );
+    }
+
+    if (immediate) {
+      save();
+    } else {
+      _saveTimer = Timer(const Duration(milliseconds: 800), save);
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _showToc() async {
+    final document = _document;
+    if (document == null) return;
+    final outline = await document.loadOutline();
+    if (!mounted) return;
+    final strings = context.strings;
+    final fa = ref.read(settingsControllerProvider).language == AppLanguage.fa;
+
+    final entries = <({PdfOutlineNode node, int depth})>[];
+    void collect(List<PdfOutlineNode> nodes, int depth) {
+      for (final node in nodes) {
+        entries.add((node: node, depth: depth));
+        if (node.children.isNotEmpty) {
+          collect(node.children, depth + 1);
+        }
+      }
+    }
+
+    collect(outline, 0);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.6,
+          minChildSize: 0.35,
+          maxChildSize: 0.9,
+          builder: (context, scrollController) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: Text(
+                  strings['reader_toc'],
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: entries.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(24),
+                          child: Text(
+                            strings['reader_toc_empty'],
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        controller: scrollController,
+                        itemCount: entries.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1),
+                        itemBuilder: (context, index) {
+                          final entry = entries[index];
+                          final page = entry.node.dest?.pageNumber;
+                          final pageLabel = page == null
+                              ? ''
+                              : (fa ? toPersianDigits('$page') : '$page');
+                          return ListTile(
+                            minVerticalPadding: 14,
+                            contentPadding: EdgeInsetsDirectional.only(
+                              start: 20.0 + (entry.depth.clamp(0, 4) * 16.0),
+                              end: 20,
+                            ),
+                            title: Text(
+                              entry.node.title,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            trailing: page == null
+                                ? null
+                                : Text(
+                                    pageLabel,
+                                    style:
+                                        Theme.of(context).textTheme.bodyMedium,
+                                  ),
+                            onTap: page == null
+                                ? null
+                                : () {
+                                    Navigator.pop(context);
+                                    _jumpToPage(page);
+                                  },
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _handleMenu(_ReaderMenuAction action) async {
+    final controller = ref.read(settingsControllerProvider.notifier);
+    switch (action) {
+      case _ReaderMenuAction.toc:
+        await _showToc();
+        return;
+      case _ReaderMenuAction.jump:
+        await _askJump();
+        return;
+      case _ReaderMenuAction.ruler:
+        await controller.toggleRuler();
+        return;
+      case _ReaderMenuAction.invert:
+        await controller.toggleInvertPdf();
+        return;
+      case _ReaderMenuAction.contrast:
+        await controller.toggleHighContrastPdf();
+        return;
+      case _ReaderMenuAction.summarize:
+        await _showSummary(rest: false);
+        return;
+      case _ReaderMenuAction.summarizeRest:
+        await _showSummary(rest: true);
+        return;
+      case _ReaderMenuAction.focusMode:
+        setState(() => _chromeVisible = false);
+        return;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = context.strings;
+    final settings = ref.watch(settingsControllerProvider);
+    final palette = ReaderPalette.of(settings.themeId);
+    final fa = settings.language == AppLanguage.fa;
+
+    return Scaffold(
+      backgroundColor: palette.background,
+      appBar: _chromeVisible
+          ? AppBar(
+              leading: IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                tooltip: strings['close'],
+                icon: const Icon(Icons.close_rounded),
+              ),
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 19),
+                  ),
+                  if (_pageCount > 0)
+                    Text(
+                      '${strings['page']} ${fa ? toPersianDigits('$_page') : _page}'
+                      ' ${strings['of']} '
+                      '${fa ? toPersianDigits('$_pageCount') : _pageCount}',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: palette.mutedText,
+                        fontWeight: FontWeight.w400,
+                      ),
+                    ),
+                ],
+              ),
+              actions: [
+                IconButton(
+                  onPressed: _loading
+                      ? null
+                      : () {
+                          setState(() => _reflow = !_reflow);
+                          if (_reflow) _ensurePageText(_page);
+                        },
+                  tooltip: _reflow
+                      ? strings['reader_original']
+                      : strings['reader_reflow'],
+                  icon: Icon(
+                    _reflow
+                        ? Icons.picture_as_pdf_outlined
+                        : Icons.format_align_right_rounded,
+                    size: 27,
+                  ),
+                ),
+                IconButton(
+                  onPressed: _loading ? null : _toggleSpeech,
+                  tooltip: _speech.isBusy
+                      ? strings['reader_tts_stop']
+                      : strings['reader_tts_play'],
+                  icon: Icon(
+                    _speech.isBusy
+                        ? Icons.stop_circle_outlined
+                        : Icons.record_voice_over_rounded,
+                    size: 27,
+                  ),
+                ),
+                PopupMenuButton<_ReaderMenuAction>(
+                  tooltip: strings['reader_menu'],
+                  icon: const Icon(Icons.more_vert_rounded),
+                  onSelected: _handleMenu,
+                  itemBuilder: (context) => [
+                    PopupMenuItem(
+                      value: _ReaderMenuAction.toc,
+                      child: ListTile(
+                        leading: const Icon(Icons.toc_rounded),
+                        title: Text(strings['reader_toc']),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _ReaderMenuAction.jump,
+                      child: ListTile(
+                        leading: const Icon(Icons.pin_rounded),
+                        title: Text(strings['reader_jump']),
+                      ),
+                    ),
+                    CheckedPopupMenuItem(
+                      value: _ReaderMenuAction.ruler,
+                      checked: settings.showReadingRuler,
+                      child: Text(strings['reader_ruler']),
+                    ),
+                    CheckedPopupMenuItem(
+                      value: _ReaderMenuAction.invert,
+                      checked: settings.invertPdf,
+                      child: Text(strings['reader_invert']),
+                    ),
+                    CheckedPopupMenuItem(
+                      value: _ReaderMenuAction.contrast,
+                      checked: settings.highContrastPdf,
+                      child: Text(strings['reader_high_contrast']),
+                    ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: _ReaderMenuAction.summarize,
+                      child: ListTile(
+                        leading: const Icon(Icons.summarize_rounded),
+                        title: Text(strings['reader_summary']),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _ReaderMenuAction.summarizeRest,
+                      child: ListTile(
+                        leading: const Icon(Icons.notes_rounded),
+                        title: Text(strings['reader_summary_document']),
+                      ),
+                    ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: _ReaderMenuAction.focusMode,
+                      child: ListTile(
+                        leading: const Icon(Icons.fullscreen_rounded),
+                        title: Text(strings['reader_menu']),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          : null,
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: _buildContent(settings, palette, strings),
+          ),
+          if (!_chromeVisible)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 8,
+              right: 12,
+              child: SafeArea(
+                child: IconButton.filledTonal(
+                  onPressed: () => setState(() => _chromeVisible = true),
+                  tooltip: strings['reader_menu'],
+                  icon: const Icon(Icons.visibility_rounded),
+                ),
+              ),
+            ),
+        ],
+      ),
+      bottomNavigationBar: _chromeVisible && !_loading && _error == null
+          ? _buildBottomBar(settings, palette, strings, fa)
+          : null,
+    );
+  }
+
+  Widget _buildContent(
+    AppSettings settings,
+    ReaderPalette palette,
+    AppStrings strings,
+  ) {
+    if (_loading) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 16),
+            Text(strings['reader_loading']),
+          ],
+        ),
+      );
+    }
+
+    if (_error != null) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(28),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.error_outline_rounded,
+                  size: 56, color: palette.mutedText),
+              const SizedBox(height: 16),
+              Text(
+                _error!,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 18,
+                  height: 1.7,
+                  color: palette.text,
+                ),
+              ),
+              const SizedBox(height: 22),
+              FilledButton.icon(
+                onPressed: _openDocument,
+                icon: const Icon(Icons.refresh_rounded),
+                label: Text(strings['retry']),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: _reflow
+              ? _buildReflow(settings, palette, strings)
+              : _buildPdf(settings, palette),
+        ),
+        if (settings.showReadingRuler)
+          Positioned.fill(
+            child: ReadingRulerOverlay(
+              fraction: _rulerFraction,
+              heightFraction: settings.rulerHeightFraction,
+              onChanged: (value) => setState(() => _rulerFraction = value),
+              color: palette.isDark ? Colors.black : Colors.black87,
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildPdf(AppSettings settings, ReaderPalette palette) {
+    final document = _document;
+    if (document == null) {
+      return Center(
+        child: Text(
+          context.strings['reader_loading'],
+          style: TextStyle(color: palette.mutedText, fontSize: 17),
+        ),
+      );
+    }
+
+    Widget viewer = PdfViewer(
+      PdfDocumentRefDirect(document, autoDispose: false),
+      controller: _pdfController,
+      params: PdfViewerParams(
+        backgroundColor: palette.background,
+        layoutStrategy: const SequentialPagesLayout(margin: 10),
+        onViewerReady: (document, controller) {
+          if (!mounted) return;
+          final target = _page.clamp(1, _pageCount == 0 ? 1 : _pageCount);
+          Future<void>.delayed(const Duration(milliseconds: 120), () {
+            if (mounted) {
+              controller.goToPage(pageNumber: target);
+            }
+          });
+        },
+      ),
+    );
+
+    if (settings.highContrastPdf) {
+      viewer = ColorFiltered(
+        colorFilter: const ColorFilter.matrix(highContrastColorMatrix),
+        child: viewer,
+      );
+    }
+    if (settings.invertPdf) {
+      viewer = ColorFiltered(
+        colorFilter: const ColorFilter.matrix(invertColorMatrix),
+        child: viewer,
+      );
+    }
+    return viewer;
+  }
+
+  Widget _buildReflow(
+    AppSettings settings,
+    ReaderPalette palette,
+    AppStrings strings,
+  ) {
+    final text = _pageTexts[_page];
+    final extracting = _extracting.contains(_page);
+
+    if (text == null) {
+      if (!extracting) {
+        _pageTextTimer ??= Timer(Duration.zero, () {
+          _pageTextTimer = null;
+          _ensurePageText(_page);
+        });
+      }
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const CircularProgressIndicator(),
+            const SizedBox(height: 14),
+            Text(strings['loading']),
+          ],
+        ),
+      );
+    }
+
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: ReflowView(
+            text: text,
+            settings: settings,
+            palette: palette,
+            activeChunkStart: _speech.activeChunk?.start,
+            topPadding: 18,
+          ),
+        ),
+        if (extracting)
+          const Positioned(
+            top: 12,
+            left: 0,
+            right: 0,
+            child: Center(
+              child: SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2.4),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildBottomBar(
+    AppSettings settings,
+    ReaderPalette palette,
+    AppStrings strings,
+    bool fa,
+  ) {
+    final pageLabel = fa
+        ? '${strings['page']} ${toPersianDigits('$_page')} ${strings['of']} ${toPersianDigits('$_pageCount')}'
+        : '${strings['page']} $_page ${strings['of']} $_pageCount';
+
+    return SafeArea(
+      top: false,
+      child: Container(
+        decoration: BoxDecoration(
+          color: palette.surface,
+          border: Border(top: BorderSide(color: palette.divider)),
+        ),
+        padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                IconButton(
+                  onPressed:
+                      _page > 1 ? () => _jumpToPage(_page - 1) : null,
+                  tooltip: strings['reader_prev'],
+                  icon: const Icon(Icons.chevron_left_rounded, size: 32),
+                ),
+                Expanded(
+                  child: TextButton(
+                    onPressed: _askJump,
+                    child: Text(
+                      pageLabel,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 16,
+                        color: palette.text,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+                IconButton(
+                  onPressed:
+                      _page < _pageCount ? () => _jumpToPage(_page + 1) : null,
+                  tooltip: strings['reader_next'],
+                  icon: const Icon(Icons.chevron_right_rounded, size: 32),
+                ),
+              ],
+            ),
+            Row(
+              children: [
+                if (_reflow) ...[
+                  IconButton(
+                    onPressed: () => ref
+                        .read(settingsControllerProvider.notifier)
+                        .setReaderTypography(
+                          fontScale:
+                              (settings.fontScale - 0.1).clamp(1.0, 2.6),
+                        ),
+                    tooltip: strings['reader_font_smaller'],
+                    icon: const Icon(Icons.text_decrease_rounded),
+                  ),
+                  IconButton(
+                    onPressed: () => ref
+                        .read(settingsControllerProvider.notifier)
+                        .setReaderTypography(
+                          fontScale:
+                              (settings.fontScale + 0.1).clamp(1.0, 2.6),
+                        ),
+                    tooltip: strings['reader_font_larger'],
+                    icon: const Icon(Icons.text_increase_rounded),
+                  ),
+                ] else
+                  IconButton(
+                    onPressed: () => ref
+                        .read(settingsControllerProvider.notifier)
+                        .toggleRuler(),
+                    tooltip: strings['reader_ruler'],
+                    icon: Icon(
+                      settings.showReadingRuler
+                          ? Icons.linear_scale_rounded
+                          : Icons.linear_scale_outlined,
+                    ),
+                  ),
+                const Spacer(),
+                if (_speech.isPlaying)
+                  IconButton(
+                    onPressed: _togglePause,
+                    tooltip: _speech.isPaused
+                        ? strings['reader_tts_resume']
+                        : strings['reader_tts_pause'],
+                    icon: Icon(
+                      _speech.isPaused
+                          ? Icons.play_arrow_rounded
+                          : Icons.pause_rounded,
+                    ),
+                  ),
+                FilledButton.tonalIcon(
+                  onPressed: _toggleSpeech,
+                  icon: _speech.isPreparing
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2.2),
+                        )
+                      : Icon(
+                          _speech.isBusy
+                              ? Icons.stop_rounded
+                              : Icons.record_voice_over_rounded,
+                        ),
+                  label: Text(
+                    _speech.isPreparing
+                        ? strings['reader_tts_preparing']
+                        : _speech.isBusy
+                            ? strings['reader_tts_stop']
+                            : strings['reader_tts_play'],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

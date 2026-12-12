@@ -1,0 +1,64 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../core/contracts/speech_engine.dart';
+import '../core/contracts/summary_provider.dart';
+import '../core/models/app_settings.dart';
+import '../core/settings/secure_config_store.dart';
+import '../core/settings/settings_controller.dart';
+import '../core/settings/settings_repository.dart';
+import '../features/summary/summary_client.dart';
+import '../features/tts/dastresa_audio_handler.dart';
+import '../features/tts/gradio_tts_client.dart';
+import '../features/tts/neural_speech_engine.dart';
+import '../features/tts/tts_cache.dart';
+
+/// Overridden in `main()` after `SharedPreferences.getInstance()`.
+final sharedPreferencesProvider = Provider<SharedPreferences>(
+  (ref) => throw StateError('sharedPreferencesProvider was not overridden'),
+);
+
+/// Overridden in `main()` after creating the cache directory.
+final ttsCacheProvider = Provider<TtsCache>(
+  (ref) => throw StateError('ttsCacheProvider was not overridden'),
+);
+
+/// Overridden in `main()` after `AudioService.init()`.
+final audioHandlerProvider = Provider<DastresaAudioHandler?>(
+  (ref) => null,
+);
+
+final secureConfigStoreProvider = Provider<SecureConfigStore>(
+  (ref) => SecureConfigStore(),
+);
+
+final settingsRepositoryProvider = Provider<SettingsRepository>(
+  (ref) => SettingsRepository(ref.watch(sharedPreferencesProvider)),
+);
+
+final settingsControllerProvider =
+    StateNotifierProvider<SettingsController, AppSettings>(
+  (ref) => SettingsController(ref.watch(settingsRepositoryProvider)),
+);
+
+final ttsClientProvider = Provider<GradioTtsClient>(
+  (ref) => GradioTtsClient(
+    secrets: ref.watch(secureConfigStoreProvider),
+    cache: ref.watch(ttsCacheProvider),
+  ),
+);
+
+final speechEngineProvider = Provider<SpeechEngine>((ref) {
+  final engine = NeuralSpeechEngine(
+    client: ref.watch(ttsClientProvider),
+    audioHandler: ref.watch(audioHandlerProvider),
+  );
+  ref.onDispose(() {
+    engine.dispose();
+  });
+  return engine;
+});
+
+final summaryProvider = Provider<SummaryProvider>(
+  (ref) => DastresaSummaryClient(ref.watch(secureConfigStoreProvider)),
+);

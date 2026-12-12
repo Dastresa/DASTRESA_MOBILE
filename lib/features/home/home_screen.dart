@@ -1,0 +1,908 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:file_picker/file_picker.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:receive_sharing_intent/receive_sharing_intent.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import '../../app/localization/app_strings.dart';
+import '../../app/providers.dart';
+import '../../core/models/accessibility_profile.dart';
+import '../../core/models/app_settings.dart';
+import '../magnifier/magnifier_screen.dart';
+import '../pdf_reader/reader_screen.dart';
+import '../settings/settings_screen.dart';
+
+class HomeScreen extends ConsumerStatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  bool _picking = false;
+  StreamSubscription<List<SharedMediaFile>>? _shareSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+    _initShareSheet();
+  }
+
+  @override
+  void dispose() {
+    _shareSubscription?.cancel();
+    super.dispose();
+  }
+
+  void _initShareSheet() {
+    if (!Platform.isAndroid && !Platform.isIOS) return;
+    try {
+      _shareSubscription =
+          ReceiveSharingIntent.instance.getMediaStream().listen(
+        _handleSharedFiles,
+        onError: (_) {},
+      );
+      ReceiveSharingIntent.instance.getInitialMedia().then((files) {
+        if (files.isNotEmpty) {
+          _handleSharedFiles(files);
+          ReceiveSharingIntent.instance.reset();
+        }
+      }).catchError((_) {});
+    } catch (_) {
+      // Ignore on unsupported hosts or tests.
+    }
+  }
+
+  Future<void> _handleSharedFiles(List<SharedMediaFile> files) async {
+    if (!mounted || files.isEmpty) return;
+    final pdf = files.cast<SharedMediaFile?>().firstWhere(
+          (f) =>
+              f != null &&
+              (f.path.toLowerCase().endsWith('.pdf') ||
+                  f.mimeType == 'application/pdf' ||
+                  f.type == SharedMediaType.file),
+          orElse: () => null,
+        );
+    if (pdf == null || pdf.path.isEmpty) return;
+    await _openDocument(pdf.path);
+  }
+
+  Future<void> _openPdf() async {
+    if (_picking) return;
+    setState(() => _picking = true);
+    try {
+      final files = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: const ['pdf'],
+      );
+      final path = files.isEmpty ? null : files.first.path;
+      if (path == null || path.isEmpty) return;
+      if (!mounted) return;
+      await _openDocument(path);
+    } catch (_) {
+      if (!mounted) return;
+      _showMessage(context.strings['home_choose_pdf_failed']);
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _openDocument(String path, {int initialPage = 1}) async {
+    if (!File(path).existsSync()) {
+      _showMessage(context.strings['home_file_missing']);
+      return;
+    }
+    final name = path.split(Platform.pathSeparator).last;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ReaderScreen(
+          path: path,
+          title: name,
+          initialPage: initialPage,
+        ),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _callContact(QuickContact contact) async {
+    final uri = Uri(scheme: 'tel', path: contact.phone);
+    try {
+      final launched = await launchUrl(uri);
+      if (!launched && mounted) {
+        _showMessage(context.strings['home_dial_failed']);
+      }
+    } catch (_) {
+      if (mounted) _showMessage(context.strings['home_dial_failed']);
+    }
+  }
+
+  Future<String?> _persistContactPhoto(String sourcePath, String id) async {
+    try {
+      final support = await getApplicationSupportDirectory();
+      final dir = Directory(
+        '${support.path}${Platform.pathSeparator}contact_photos',
+      );
+      if (!dir.existsSync()) dir.createSync(recursive: true);
+      final dot = sourcePath.lastIndexOf('.');
+      final ext = dot > 0 ? sourcePath.substring(dot) : '.jpg';
+      final target = File('${dir.path}${Platform.pathSeparator}$id$ext');
+      await File(sourcePath).copy(target.path);
+      return target.path;
+    } catch (_) {
+      return sourcePath;
+    }
+  }
+
+  Future<void> _addContact() async {
+    final strings = context.strings;
+    final nameController = TextEditingController();
+    final phoneController = TextEditingController();
+    String? pickedPhotoPath;
+    final result = await showDialog<QuickContact>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(strings['home_add_contact']),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                textInputAction: TextInputAction.next,
+                decoration: InputDecoration(
+                  labelText: strings['home_contact_name'],
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                controller: phoneController,
+                keyboardType: TextInputType.phone,
+                textDirection: TextDirection.ltr,
+                decoration: InputDecoration(
+                  labelText: strings['home_contact_phone'],
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  if (pickedPhotoPath != null &&
+                      File(pickedPhotoPath!).existsSync())
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 12),
+                      child: CircleAvatar(
+                        radius: 22,
+                        backgroundImage: FileImage(File(pickedPhotoPath!)),
+                      ),
+                    ),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () async {
+                        final files = await FilePicker.pickFiles(
+                          type: FileType.image,
+                        );
+                        final path = files.isEmpty ? null : files.first.path;
+                        if (path != null && path.isNotEmpty) {
+                          setDialogState(() => pickedPhotoPath = path);
+                        }
+                      },
+                      icon: const Icon(Icons.photo_camera_back_rounded),
+                      label: Text(
+                        strings['home_contact_photo'],
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  if (pickedPhotoPath != null)
+                    IconButton(
+                      tooltip: strings['home_contact_photo_clear'],
+                      onPressed: () =>
+                          setDialogState(() => pickedPhotoPath = null),
+                      icon: const Icon(Icons.close_rounded),
+                    ),
+                ],
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: Text(strings['cancel']),
+            ),
+            FilledButton(
+              onPressed: () {
+                final name = nameController.text.trim();
+                final phone = phoneController.text.trim();
+                if (name.isEmpty || phone.isEmpty) return;
+                Navigator.pop(
+                  context,
+                  QuickContact(
+                    id: DateTime.now().microsecondsSinceEpoch.toString(),
+                    name: name,
+                    phone: phone,
+                    photoPath: pickedPhotoPath,
+                  ),
+                );
+              },
+              child: Text(strings['save']),
+            ),
+          ],
+        ),
+      ),
+    );
+    nameController.dispose();
+    phoneController.dispose();
+    if (result != null) {
+      var contact = result;
+      if (result.photoPath != null) {
+        final stored = await _persistContactPhoto(result.photoPath!, result.id);
+        contact = QuickContact(
+          id: result.id,
+          name: result.name,
+          phone: result.phone,
+          photoPath: stored,
+        );
+      }
+      await ref.read(settingsControllerProvider.notifier).addContact(contact);
+    }
+  }
+
+  Future<void> _removeContact(QuickContact contact) async {
+    final strings = context.strings;
+    final confirmed = await _confirm(
+      title: strings['home_remove'],
+      body: contact.name,
+      action: strings['home_remove'],
+    );
+    if (confirmed == true) {
+      await ref
+          .read(settingsControllerProvider.notifier)
+          .removeContact(contact.id);
+    }
+  }
+
+  Future<void> _removeRecent(RecentDocument document) async {
+    final strings = context.strings;
+    final confirmed = await _confirm(
+      title: strings['home_remove'],
+      body: document.title,
+      action: strings['home_remove'],
+    );
+    if (confirmed == true) {
+      await ref
+          .read(settingsControllerProvider.notifier)
+          .removeRecent(document.path);
+    }
+  }
+
+  Future<bool?> _confirm({
+    required String title,
+    required String body,
+    required String action,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(context.strings['cancel']),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = context.strings;
+    final settings = ref.watch(settingsControllerProvider);
+    final fa = settings.language == AppLanguage.fa;
+    final theme = Theme.of(context);
+    final recent = settings.recentDocuments;
+
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+          children: [
+            Row(
+              children: [
+                Icon(Icons.accessibility_new_rounded,
+                    size: 30, color: theme.colorScheme.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        strings.appName,
+                        style: theme.textTheme.headlineSmall,
+                      ),
+                      Text(
+                        strings.tagline,
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                Semantics(
+                  label: strings['home_settings'],
+                  button: true,
+                  child: IconButton.filledTonal(
+                    onPressed: () => openSettingsScreen(context, ref),
+                    icon: const Icon(Icons.settings_rounded, size: 28),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 26),
+            Semantics(
+              header: true,
+              child: Text(
+                strings['home_greeting'],
+                style: theme.textTheme.headlineMedium?.copyWith(fontSize: 27),
+              ),
+            ),
+            const SizedBox(height: 18),
+            _PrimaryAction(
+              icon: Icons.picture_as_pdf_rounded,
+              title: strings['home_open_pdf'],
+              subtitle: strings['home_open_pdf_hint'],
+              busy: _picking,
+              onTap: _openPdf,
+            ),
+            const SizedBox(height: 14),
+            Row(
+              children: [
+                Expanded(
+                  child: _HubActionCard(
+                    icon: Icons.zoom_in_rounded,
+                    title: strings['home_magnifier'],
+                    subtitle: strings['home_magnifier_hint'],
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => const MagnifierScreen(),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: _HubActionCard(
+                    icon: Icons.tune_rounded,
+                    title: strings['home_settings'],
+                    subtitle: strings['home_settings_hint'],
+                    onTap: () => openSettingsScreen(context, ref),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 30),
+            _SectionTitle(
+              title: strings['home_profiles'],
+              icon: Icons.person_outline_rounded,
+            ),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: [
+                for (final profile in AccessibilityProfile.all)
+                  Semantics(
+                    button: true,
+                    selected: settings.profileId == profile.id,
+                    label: profile.label(fa),
+                    child: ChoiceChip(
+                      label: Text(profile.label(fa)),
+                      selected: settings.profileId == profile.id,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      avatar: Icon(
+                        profile.id == 'lowVision'
+                            ? Icons.visibility_rounded
+                            : profile.id == 'elderly'
+                                ? Icons.elderly_rounded
+                                : profile.id == 'focus'
+                                    ? Icons.menu_book_rounded
+                                    : Icons.tune_rounded,
+                        size: 22,
+                      ),
+                      onSelected: (_) async {
+                        await ref
+                            .read(settingsControllerProvider.notifier)
+                            .applyProfile(profile.id);
+                      },
+                    ),
+                  ),
+              ],
+            ),
+            if (settings.showReadingRuler) ...[
+              const SizedBox(height: 14),
+              _Notice(
+                icon: Icons.linear_scale_rounded,
+                text: strings['home_reading_ruler_on'],
+              ),
+            ],
+            const SizedBox(height: 30),
+            _SectionTitle(
+              title: strings['home_contacts'],
+              icon: Icons.call_rounded,
+              actionLabel: strings['home_add_contact'],
+              onAction: _addContact,
+            ),
+            const SizedBox(height: 12),
+            if (settings.contacts.isEmpty)
+              _EmptyCard(text: strings['home_no_contacts'])
+            else
+              SizedBox(
+                height: 172,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: settings.contacts.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 12),
+                  itemBuilder: (context, index) {
+                    final contact = settings.contacts[index];
+                    return _ContactCard(
+                      contact: contact,
+                      callLabel: strings['home_call'],
+                      removeLabel: strings['home_remove'],
+                      onCall: () => _callContact(contact),
+                      onLongPress: () => _removeContact(contact),
+                    );
+                  },
+                ),
+              ),
+            const SizedBox(height: 30),
+            _SectionTitle(
+              title: strings['home_recent'],
+              icon: Icons.history_rounded,
+            ),
+            const SizedBox(height: 12),
+            if (recent.isEmpty)
+              _EmptyCard(text: strings['home_no_recent'])
+            else
+              for (final document in recent)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: _RecentCard(
+                    document: document,
+                    resumeLabel: strings['home_resume'],
+                    lastReadLabel: strings['home_last_read'],
+                    pageLabel: strings['page'],
+                    removeLabel: strings['home_remove'],
+                    onOpen: () => _openDocument(
+                      document.path,
+                      initialPage: document.lastPage,
+                    ),
+                    onRemove: () => _removeRecent(document),
+                  ),
+                ),
+            const SizedBox(height: 24),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.lock_outline_rounded,
+                    size: 18, color: theme.colorScheme.onSurfaceVariant),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    strings['privacy_short'],
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PrimaryAction extends StatelessWidget {
+  const _PrimaryAction({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.busy = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+  final bool busy;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      label: title,
+      hint: subtitle,
+      child: Material(
+        color: theme.colorScheme.primary,
+        borderRadius: BorderRadius.circular(26),
+        child: InkWell(
+          onTap: busy ? null : onTap,
+          borderRadius: BorderRadius.circular(26),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
+            child: Row(
+              children: [
+                Container(
+                  width: 62,
+                  height: 62,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.onPrimary.withValues(alpha: 0.18),
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: busy
+                      ? Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 3,
+                            color: theme.colorScheme.onPrimary,
+                          ),
+                        )
+                      : Icon(icon,
+                          size: 36, color: theme.colorScheme.onPrimary),
+                ),
+                const SizedBox(width: 18),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          color: theme.colorScheme.onPrimary,
+                          fontSize: 24,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        subtitle,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: theme.colorScheme.onPrimary
+                              .withValues(alpha: 0.86),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.arrow_forward_rounded,
+                    color: theme.colorScheme.onPrimary, size: 28),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _HubActionCard extends StatelessWidget {
+  const _HubActionCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      button: true,
+      label: title,
+      hint: subtitle,
+      child: Card(
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(22),
+          child: Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 34, color: theme.colorScheme.primary),
+                const SizedBox(height: 14),
+                Text(title, style: theme.textTheme.titleMedium),
+                const SizedBox(height: 4),
+                Text(subtitle, style: theme.textTheme.bodySmall),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle({
+    required this.title,
+    required this.icon,
+    this.actionLabel,
+    this.onAction,
+  });
+
+  final String title;
+  final IconData icon;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Row(
+      children: [
+        Icon(icon, size: 24, color: theme.colorScheme.primary),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Semantics(
+            header: true,
+            child: Text(title, style: theme.textTheme.titleLarge),
+          ),
+        ),
+        if (actionLabel != null && onAction != null)
+          TextButton.icon(
+            onPressed: onAction,
+            icon: const Icon(Icons.add_rounded),
+            label: Text(actionLabel!),
+          ),
+      ],
+    );
+  }
+}
+
+class _ContactCard extends StatelessWidget {
+  const _ContactCard({
+    required this.contact,
+    required this.callLabel,
+    required this.removeLabel,
+    required this.onCall,
+    required this.onLongPress,
+  });
+
+  final QuickContact contact;
+  final String callLabel;
+  final String removeLabel;
+  final VoidCallback onCall;
+  final VoidCallback onLongPress;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final initial = contact.name.isEmpty ? '?' : contact.name.substring(0, 1);
+    return Semantics(
+      button: true,
+      label: '${contact.name}، $callLabel',
+      hint: removeLabel,
+      onLongPress: onLongPress,
+      child: SizedBox(
+        width: 150,
+        child: Card(
+          child: InkWell(
+            onTap: onCall,
+            onLongPress: onLongPress,
+            borderRadius: BorderRadius.circular(22),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  CircleAvatar(
+                    radius: 32,
+                    backgroundColor:
+                        theme.colorScheme.primary.withValues(alpha: 0.16),
+                    backgroundImage: contact.photoPath != null &&
+                            File(contact.photoPath!).existsSync()
+                        ? FileImage(File(contact.photoPath!))
+                        : null,
+                    child: contact.photoPath != null &&
+                            File(contact.photoPath!).existsSync()
+                        ? null
+                        : Text(
+                            initial,
+                            style: theme.textTheme.headlineSmall?.copyWith(
+                              color: theme.colorScheme.primary,
+                            ),
+                          ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    contact.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleMedium?.copyWith(fontSize: 17),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.call_rounded,
+                          size: 18, color: theme.colorScheme.primary),
+                      const SizedBox(width: 4),
+                      Text(
+                        callLabel,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RecentCard extends StatelessWidget {
+  const _RecentCard({
+    required this.document,
+    required this.resumeLabel,
+    required this.lastReadLabel,
+    required this.pageLabel,
+    required this.removeLabel,
+    required this.onOpen,
+    required this.onRemove,
+  });
+
+  final RecentDocument document;
+  final String resumeLabel;
+  final String lastReadLabel;
+  final String pageLabel;
+  final String removeLabel;
+  final VoidCallback onOpen;
+  final VoidCallback onRemove;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final localizations = MaterialLocalizations.of(context);
+    return Semantics(
+      button: true,
+      label: document.title,
+      hint: resumeLabel,
+      child: Card(
+        child: InkWell(
+          onTap: onOpen,
+          borderRadius: BorderRadius.circular(22),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+            child: Row(
+              children: [
+                Container(
+                  width: 52,
+                  height: 62,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(Icons.menu_book_rounded,
+                      color: theme.colorScheme.primary),
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        document.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$lastReadLabel: $pageLabel ${document.lastPage} · '
+                        '${localizations.formatShortDate(document.lastOpenedAt)}',
+                        style: theme.textTheme.bodySmall,
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: onOpen,
+                  tooltip: resumeLabel,
+                  icon: const Icon(Icons.play_arrow_rounded, size: 28),
+                ),
+                IconButton(
+                  onPressed: onRemove,
+                  tooltip: removeLabel,
+                  icon: const Icon(Icons.delete_outline_rounded),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyCard extends StatelessWidget {
+  const _EmptyCard({required this.text});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Theme.of(context).cardColor,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: Theme.of(context).colorScheme.outline),
+      ),
+      child: Text(
+        text,
+        style: Theme.of(context).textTheme.bodyMedium,
+      ),
+    );
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({required this.icon, required this.text});
+
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primary.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Row(
+        children: [
+          Icon(icon, size: 20, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(text, style: theme.textTheme.bodySmall),
+          ),
+        ],
+      ),
+    );
+  }
+}
