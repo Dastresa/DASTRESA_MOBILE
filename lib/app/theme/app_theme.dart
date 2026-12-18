@@ -103,10 +103,14 @@ ColorScheme _schemeFor(ReaderPalette p) {
     onError: p.isDark ? Colors.black : Colors.white,
     surface: p.surface,
     surfaceContainerLowest: p.background,
-    surfaceContainerLow: p.surface,
+    surfaceContainerLow: p.isDark ? const Color(0xFF0B1220) : p.background,
     surfaceContainer: p.surface,
-    surfaceContainerHigh: Color.lerp(p.surface, p.divider, 0.28) ?? p.surface,
-    surfaceContainerHighest: Color.lerp(p.surface, p.divider, 0.45) ?? p.surface,
+    surfaceContainerHigh: p.isDark
+        ? const Color(0xFF1E293B)
+        : (Color.lerp(p.surface, p.divider, 0.28) ?? p.surface),
+    surfaceContainerHighest: p.isDark
+        ? const Color(0xFF263349)
+        : (Color.lerp(p.surface, p.divider, 0.45) ?? p.surface),
     onSurface: p.text,
     onSurfaceVariant: p.mutedText,
     outline: p.divider,
