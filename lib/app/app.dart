@@ -5,7 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart'
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../features/home/home_screen.dart';
+import '../features/home/app_shell.dart';
 import '../features/onboarding/onboarding_screen.dart';
 import 'providers.dart';
 import 'theme/app_theme.dart';
@@ -29,7 +29,7 @@ class DastresaApp extends ConsumerWidget {
       ],
       theme: buildAppTheme(settings.themeId),
       home: settings.onboardingComplete
-          ? const HomeScreen()
+          ? const AppShell()
           : const OnboardingScreen(),
     );
   }

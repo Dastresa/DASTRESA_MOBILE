@@ -872,104 +872,139 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           children: [
             Row(
               children: [
-                IconButton(
+                IconButton.filledTonal(
                   onPressed:
                       _page > 1 ? () => _jumpToPage(_page - 1) : null,
                   tooltip: strings['reader_prev'],
-                  icon: const Icon(Icons.chevron_left_rounded, size: 32),
+                  icon: const Icon(Icons.chevron_left_rounded, size: 28),
                 ),
+                const SizedBox(width: 8),
                 Expanded(
-                  child: TextButton(
-                    onPressed: _askJump,
-                    child: Text(
-                      pageLabel,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 16,
-                        color: palette.text,
-                        fontWeight: FontWeight.w600,
+                  child: Center(
+                    child: ActionChip(
+                      avatar: const Icon(Icons.menu_book_rounded, size: 18),
+                      label: Text(
+                        pageLabel,
+                        style: TextStyle(
+                          fontSize: 15,
+                          color: palette.text,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
+                      onPressed: _askJump,
                     ),
                   ),
                 ),
-                IconButton(
+                const SizedBox(width: 8),
+                IconButton.filledTonal(
                   onPressed:
                       _page < _pageCount ? () => _jumpToPage(_page + 1) : null,
                   tooltip: strings['reader_next'],
-                  icon: const Icon(Icons.chevron_right_rounded, size: 32),
+                  icon: const Icon(Icons.chevron_right_rounded, size: 28),
                 ),
               ],
             ),
-            Row(
-              children: [
-                if (_reflow) ...[
-                  IconButton(
-                    onPressed: () => ref
-                        .read(settingsControllerProvider.notifier)
-                        .setReaderTypography(
-                          fontScale:
-                              (settings.fontScale - 0.1).clamp(1.0, 2.6),
-                        ),
-                    tooltip: strings['reader_font_smaller'],
-                    icon: const Icon(Icons.text_decrease_rounded),
+            const SizedBox(height: 8),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  SegmentedButton<bool>(
+                    showSelectedIcon: false,
+                    segments: [
+                      ButtonSegment<bool>(
+                        value: false,
+                        label: Text(strings['reader_original']),
+                        icon: const Icon(Icons.picture_as_pdf_outlined, size: 18),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        label: Text(strings['reader_reflow']),
+                        icon: const Icon(Icons.format_align_right_rounded, size: 18),
+                      ),
+                    ],
+                    selected: {_reflow},
+                    onSelectionChanged: _loading
+                        ? null
+                        : (selection) {
+                            final next = selection.first;
+                            setState(() => _reflow = next);
+                            if (next) _ensurePageText(_page);
+                          },
                   ),
-                  IconButton(
-                    onPressed: () => ref
-                        .read(settingsControllerProvider.notifier)
-                        .setReaderTypography(
-                          fontScale:
-                              (settings.fontScale + 0.1).clamp(1.0, 2.6),
-                        ),
-                    tooltip: strings['reader_font_larger'],
-                    icon: const Icon(Icons.text_increase_rounded),
-                  ),
-                ] else
-                  IconButton(
-                    onPressed: () => ref
-                        .read(settingsControllerProvider.notifier)
-                        .toggleRuler(),
-                    tooltip: strings['reader_ruler'],
-                    icon: Icon(
-                      settings.showReadingRuler
-                          ? Icons.linear_scale_rounded
-                          : Icons.linear_scale_outlined,
+                  const SizedBox(width: 8),
+                  if (_reflow) ...[
+                    IconButton.outlined(
+                      onPressed: () => ref
+                          .read(settingsControllerProvider.notifier)
+                          .setReaderTypography(
+                            fontScale:
+                                (settings.fontScale - 0.1).clamp(1.0, 2.6),
+                          ),
+                      tooltip: strings['reader_font_smaller'],
+                      icon: const Icon(Icons.text_decrease_rounded),
+                    ),
+                    const SizedBox(width: 4),
+                    IconButton.outlined(
+                      onPressed: () => ref
+                          .read(settingsControllerProvider.notifier)
+                          .setReaderTypography(
+                            fontScale:
+                                (settings.fontScale + 0.1).clamp(1.0, 2.6),
+                          ),
+                      tooltip: strings['reader_font_larger'],
+                      icon: const Icon(Icons.text_increase_rounded),
+                    ),
+                  ] else
+                    IconButton.outlined(
+                      onPressed: () => ref
+                          .read(settingsControllerProvider.notifier)
+                          .toggleRuler(),
+                      tooltip: strings['reader_ruler'],
+                      icon: Icon(
+                        settings.showReadingRuler
+                            ? Icons.linear_scale_rounded
+                            : Icons.linear_scale_outlined,
+                      ),
+                    ),
+                  const SizedBox(width: 8),
+                  if (_speech.isPlaying) ...[
+                    IconButton.filledTonal(
+                      onPressed: _togglePause,
+                      tooltip: _speech.isPaused
+                          ? strings['reader_tts_resume']
+                          : strings['reader_tts_pause'],
+                      icon: Icon(
+                        _speech.isPaused
+                            ? Icons.play_arrow_rounded
+                            : Icons.pause_rounded,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  FilledButton.tonalIcon(
+                    onPressed: _toggleSpeech,
+                    icon: _speech.isPreparing
+                        ? const SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2.2),
+                          )
+                        : Icon(
+                            _speech.isBusy
+                                ? Icons.stop_rounded
+                                : Icons.record_voice_over_rounded,
+                          ),
+                    label: Text(
+                      _speech.isPreparing
+                          ? strings['reader_tts_preparing']
+                          : _speech.isBusy
+                              ? strings['reader_tts_stop']
+                              : strings['reader_tts_play'],
                     ),
                   ),
-                const Spacer(),
-                if (_speech.isPlaying)
-                  IconButton(
-                    onPressed: _togglePause,
-                    tooltip: _speech.isPaused
-                        ? strings['reader_tts_resume']
-                        : strings['reader_tts_pause'],
-                    icon: Icon(
-                      _speech.isPaused
-                          ? Icons.play_arrow_rounded
-                          : Icons.pause_rounded,
-                    ),
-                  ),
-                FilledButton.tonalIcon(
-                  onPressed: _toggleSpeech,
-                  icon: _speech.isPreparing
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2.2),
-                        )
-                      : Icon(
-                          _speech.isBusy
-                              ? Icons.stop_rounded
-                              : Icons.record_voice_over_rounded,
-                        ),
-                  label: Text(
-                    _speech.isPreparing
-                        ? strings['reader_tts_preparing']
-                        : _speech.isBusy
-                            ? strings['reader_tts_stop']
-                            : strings['reader_tts_play'],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),

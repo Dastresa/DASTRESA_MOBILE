@@ -84,15 +84,28 @@ class ReaderPalette {
 
 ColorScheme _schemeFor(ReaderPalette p) {
   final brightness = p.isDark ? Brightness.dark : Brightness.light;
+  final primaryContainer = p.isDark
+      ? p.accent.withValues(alpha: 0.22)
+      : p.accent.withValues(alpha: 0.14);
+  final secondary =
+      p.isDark ? const Color(0xFF9DD9CF) : const Color(0xFF3C6E67);
   return ColorScheme(
     brightness: brightness,
     primary: p.accent,
     onPrimary: p.isDark ? Colors.black : Colors.white,
-    secondary: p.isDark ? const Color(0xFF9DD9CF) : const Color(0xFF3C6E67),
+    primaryContainer: primaryContainer,
+    onPrimaryContainer: p.text,
+    secondary: secondary,
     onSecondary: p.isDark ? Colors.black : Colors.white,
+    secondaryContainer: secondary.withValues(alpha: 0.16),
+    onSecondaryContainer: p.text,
     error: p.isDark ? const Color(0xFFFF8A80) : const Color(0xFF9B1C1C),
     onError: p.isDark ? Colors.black : Colors.white,
     surface: p.surface,
+    surfaceContainerLowest: p.background,
+    surfaceContainerLow: p.surface,
+    surfaceContainer: p.surface,
+    surfaceContainerHigh: Color.lerp(p.surface, p.divider, 0.28) ?? p.surface,
     onSurface: p.text,
     onSurfaceVariant: p.mutedText,
     outline: p.divider,
@@ -211,6 +224,54 @@ ThemeData buildAppTheme(ReaderThemeId themeId) {
           fontSize: 18,
           fontWeight: FontWeight.w700,
         ),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: tapSize,
+        padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
+        shape: rounded,
+        textStyle: const TextStyle(
+          fontFamily: 'Vazirmatn',
+          fontSize: 17,
+          fontWeight: FontWeight.w700,
+        ),
+      ),
+    ),
+    segmentedButtonTheme: SegmentedButtonThemeData(
+      style: ButtonStyle(
+        minimumSize: const WidgetStatePropertyAll(Size(48, 50)),
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(
+            fontFamily: 'Vazirmatn',
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        side: WidgetStatePropertyAll(
+          BorderSide(color: palette.divider, width: 1.4),
+        ),
+        shape: const WidgetStatePropertyAll(
+          RoundedRectangleBorder(
+            borderRadius: BorderRadius.all(Radius.circular(16)),
+          ),
+        ),
+      ),
+    ),
+    listTileTheme: ListTileThemeData(
+      minTileHeight: 56,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      iconColor: palette.accent,
+      titleTextStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 17,
+        fontWeight: FontWeight.w600,
+        color: palette.text,
+      ),
+      subtitleTextStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 14,
+        color: palette.mutedText,
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(

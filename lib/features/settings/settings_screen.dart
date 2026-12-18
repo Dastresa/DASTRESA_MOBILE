@@ -13,20 +13,25 @@ import '../../core/platform/launcher_service.dart';
 import '../../core/settings/secure_config_store.dart';
 import 'pin_field.dart';
 
-/// Opens Settings behind the optional caregiver PIN.
-Future<void> openSettingsScreen(BuildContext context, WidgetRef ref) async {
+/// Verifies the optional caregiver PIN before opening or switching to Settings.
+Future<bool> unlockSettingsGate(BuildContext context, WidgetRef ref) async {
   final store = ref.read(secureConfigStoreProvider);
   final hasPin = await store.hasSettingsPin();
-  if (!context.mounted) return;
+  if (!context.mounted) return false;
+  if (!hasPin) return true;
 
-  if (hasPin) {
-    final unlocked = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => _PinGateDialog(store: store),
-    );
-    if (unlocked != true || !context.mounted) return;
-  }
+  final unlocked = await showDialog<bool>(
+    context: context,
+    barrierDismissible: false,
+    builder: (_) => _PinGateDialog(store: store),
+  );
+  return unlocked == true;
+}
+
+/// Opens Settings behind the optional caregiver PIN.
+Future<void> openSettingsScreen(BuildContext context, WidgetRef ref) async {
+  final unlocked = await unlockSettingsGate(context, ref);
+  if (!unlocked || !context.mounted) return;
 
   await Navigator.of(context).push(
     MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
@@ -345,11 +350,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(strings['settings_title']),
-        leading: IconButton(
-          onPressed: () => Navigator.of(context).maybePop(),
-          tooltip: strings['close'],
-          icon: const Icon(Icons.close_rounded),
-        ),
+        leading: Navigator.of(context).canPop()
+            ? IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                tooltip: strings['close'],
+                icon: const Icon(Icons.close_rounded),
+              )
+            : null,
       ),
       body: _secrets == null
           ? const Center(child: CircularProgressIndicator())
