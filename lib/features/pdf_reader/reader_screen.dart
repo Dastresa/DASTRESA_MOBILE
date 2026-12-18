@@ -876,7 +876,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   onPressed:
                       _page > 1 ? () => _jumpToPage(_page - 1) : null,
                   tooltip: strings['reader_prev'],
-                  icon: const Icon(Icons.chevron_left_rounded, size: 28),
+                  icon: const Icon(Icons.navigate_before_rounded, size: 28),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -900,7 +900,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   onPressed:
                       _page < _pageCount ? () => _jumpToPage(_page + 1) : null,
                   tooltip: strings['reader_next'],
-                  icon: const Icon(Icons.chevron_right_rounded, size: 28),
+                  icon: const Icon(Icons.navigate_next_rounded, size: 28),
                 ),
               ],
             ),

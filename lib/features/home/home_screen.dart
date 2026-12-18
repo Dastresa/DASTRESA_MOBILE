@@ -17,11 +17,7 @@ import '../pdf_reader/reader_screen.dart';
 import '../settings/settings_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({
-    super.key,
-    this.onOpenMagnifier,
-    this.onOpenSettings,
-  });
+  const HomeScreen({super.key, this.onOpenMagnifier, this.onOpenSettings});
 
   final VoidCallback? onOpenMagnifier;
   final VoidCallback? onOpenSettings;
@@ -49,17 +45,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   void _initShareSheet() {
     if (!Platform.isAndroid && !Platform.isIOS) return;
     try {
-      _shareSubscription =
-          ReceiveSharingIntent.instance.getMediaStream().listen(
-        _handleSharedFiles,
-        onError: (_) {},
-      );
-      ReceiveSharingIntent.instance.getInitialMedia().then((files) {
-        if (files.isNotEmpty) {
-          _handleSharedFiles(files);
-          ReceiveSharingIntent.instance.reset();
-        }
-      }).catchError((_) {});
+      _shareSubscription = ReceiveSharingIntent.instance
+          .getMediaStream()
+          .listen(_handleSharedFiles, onError: (_) {});
+      ReceiveSharingIntent.instance
+          .getInitialMedia()
+          .then((files) {
+            if (files.isNotEmpty) {
+              _handleSharedFiles(files);
+              ReceiveSharingIntent.instance.reset();
+            }
+          })
+          .catchError((_) {});
     } catch (_) {
       // Ignore on unsupported hosts or tests.
     }
@@ -68,13 +65,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Future<void> _handleSharedFiles(List<SharedMediaFile> files) async {
     if (!mounted || files.isEmpty) return;
     final pdf = files.cast<SharedMediaFile?>().firstWhere(
-          (f) =>
-              f != null &&
-              (f.path.toLowerCase().endsWith('.pdf') ||
-                  f.mimeType == 'application/pdf' ||
-                  f.type == SharedMediaType.file),
-          orElse: () => null,
-        );
+      (f) =>
+          f != null &&
+          (f.path.toLowerCase().endsWith('.pdf') ||
+              f.mimeType == 'application/pdf' ||
+              f.type == SharedMediaType.file),
+      orElse: () => null,
+    );
     if (pdf == null || pdf.path.isEmpty) return;
     await _openDocument(pdf.path);
   }
@@ -107,11 +104,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final name = path.split(Platform.pathSeparator).last;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ReaderScreen(
-          path: path,
-          title: name,
-          initialPage: initialPage,
-        ),
+        builder: (_) =>
+            ReaderScreen(path: path, title: name, initialPage: initialPage),
       ),
     );
     if (mounted) setState(() {});
@@ -360,8 +354,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         width: 48,
                         height: 48,
                         decoration: BoxDecoration(
-                          color:
-                              theme.colorScheme.primary.withValues(alpha: 0.15),
+                          color: theme.colorScheme.primary.withValues(
+                            alpha: 0.15,
+                          ),
                           borderRadius: BorderRadius.circular(14),
                           border: Border.all(
                             color: theme.colorScheme.primary,
@@ -396,12 +391,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
-                          color: theme.colorScheme.secondary
-                              .withValues(alpha: 0.15),
+                          color: theme.colorScheme.secondary.withValues(
+                            alpha: 0.15,
+                          ),
                           borderRadius: BorderRadius.circular(999),
                           border: Border.all(
-                            color: theme.colorScheme.secondary
-                                .withValues(alpha: 0.6),
+                            color: theme.colorScheme.secondary.withValues(
+                              alpha: 0.6,
+                            ),
                           ),
                         ),
                         child: Row(
@@ -431,8 +428,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     header: true,
                     child: Text(
                       strings['home_greeting'],
-                      style: theme.textTheme.headlineMedium
-                          ?.copyWith(fontSize: 25),
+                      style: theme.textTheme.headlineMedium?.copyWith(
+                        fontSize: 25,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -464,58 +462,66 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            Row(
-              children: [
-                Expanded(
-                  child: _HubActionCard(
-                    icon: Icons.zoom_in_rounded,
-                    title: strings['home_magnifier'],
-                    subtitle: strings['home_magnifier_hint'],
-                    onTap: widget.onOpenMagnifier ??
-                        () => Navigator.of(context).push(
-                              MaterialPageRoute<void>(
-                                builder: (_) => const MagnifierScreen(),
-                              ),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _HubActionCard(
+                      icon: Icons.zoom_in_rounded,
+                      title: strings['home_magnifier'],
+                      subtitle: strings['home_magnifier_hint'],
+                      onTap:
+                          widget.onOpenMagnifier ??
+                          () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const MagnifierScreen(),
                             ),
+                          ),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _HubActionCard(
-                    icon: Icons.tune_rounded,
-                    title: strings['home_settings'],
-                    subtitle: strings['home_settings_hint'],
-                    onTap: widget.onOpenSettings ??
-                        () => openSettingsScreen(context, ref),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _HubActionCard(
+                      icon: Icons.tune_rounded,
+                      title: strings['home_settings'],
+                      subtitle: strings['home_settings_hint'],
+                      onTap:
+                          widget.onOpenSettings ??
+                          () => openSettingsScreen(context, ref),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: _HubActionCard(
-                    icon: Icons.linear_scale_rounded,
-                    title: strings['reader_ruler'],
-                    subtitle: settings.showReadingRuler
-                        ? strings['home_reading_ruler_on']
-                        : strings['optional'],
-                    active: settings.showReadingRuler,
-                    onTap: controller.toggleRuler,
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: _HubActionCard(
+                      icon: Icons.linear_scale_rounded,
+                      title: strings['reader_ruler'],
+                      subtitle: settings.showReadingRuler
+                          ? strings['home_reading_ruler_on']
+                          : strings['optional'],
+                      active: settings.showReadingRuler,
+                      onTap: controller.toggleRuler,
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: _HubActionCard(
-                    icon: Icons.contrast_rounded,
-                    title: strings['reader_high_contrast'],
-                    subtitle: strings['reader_contrast'],
-                    active: settings.highContrastPdf,
-                    onTap: controller.toggleHighContrastPdf,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _HubActionCard(
+                      icon: Icons.contrast_rounded,
+                      title: strings['reader_high_contrast'],
+                      subtitle: strings['reader_contrast'],
+                      active: settings.highContrastPdf,
+                      onTap: controller.toggleHighContrastPdf,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
             const SizedBox(height: 30),
             _SectionTitle(
@@ -543,10 +549,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         profile.id == 'lowVision'
                             ? Icons.visibility_rounded
                             : profile.id == 'elderly'
-                                ? Icons.elderly_rounded
-                                : profile.id == 'focus'
-                                    ? Icons.menu_book_rounded
-                                    : Icons.tune_rounded,
+                            ? Icons.elderly_rounded
+                            : profile.id == 'focus'
+                            ? Icons.menu_book_rounded
+                            : Icons.tune_rounded,
                         size: 22,
                       ),
                       onSelected: (_) async {
@@ -623,8 +629,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.lock_outline_rounded,
-                    size: 18, color: theme.colorScheme.onSurfaceVariant),
+                Icon(
+                  Icons.lock_outline_rounded,
+                  size: 18,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
                 const SizedBox(width: 8),
                 Flexible(
                   child: Text(
@@ -690,10 +699,7 @@ class _HubActionCard extends StatelessWidget {
                       decoration: BoxDecoration(
                         color: accent.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: accent,
-                          width: 1.8,
-                        ),
+                        border: Border.all(color: accent, width: 1.8),
                       ),
                       child: Icon(icon, size: 24, color: accent),
                     ),
@@ -795,13 +801,16 @@ class _ContactCard extends StatelessWidget {
                 children: [
                   CircleAvatar(
                     radius: 32,
-                    backgroundColor:
-                        theme.colorScheme.primary.withValues(alpha: 0.16),
-                    backgroundImage: contact.photoPath != null &&
+                    backgroundColor: theme.colorScheme.primary.withValues(
+                      alpha: 0.16,
+                    ),
+                    backgroundImage:
+                        contact.photoPath != null &&
                             File(contact.photoPath!).existsSync()
                         ? FileImage(File(contact.photoPath!))
                         : null,
-                    child: contact.photoPath != null &&
+                    child:
+                        contact.photoPath != null &&
                             File(contact.photoPath!).existsSync()
                         ? null
                         : Text(
@@ -822,8 +831,11 @@ class _ContactCard extends StatelessWidget {
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      Icon(Icons.call_rounded,
-                          size: 18, color: theme.colorScheme.primary),
+                      Icon(
+                        Icons.call_rounded,
+                        size: 18,
+                        color: theme.colorScheme.primary,
+                      ),
                       const SizedBox(width: 4),
                       Text(
                         callLabel,
@@ -886,8 +898,10 @@ class _RecentCard extends StatelessWidget {
                     color: theme.colorScheme.primary.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(12),
                   ),
-                  child: Icon(Icons.menu_book_rounded,
-                      color: theme.colorScheme.primary),
+                  child: Icon(
+                    Icons.menu_book_rounded,
+                    color: theme.colorScheme.primary,
+                  ),
                 ),
                 const SizedBox(width: 14),
                 Expanded(
@@ -943,10 +957,7 @@ class _EmptyCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(20),
         border: Border.all(color: Theme.of(context).colorScheme.outline),
       ),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodyMedium,
-      ),
+      child: Text(text, style: Theme.of(context).textTheme.bodyMedium),
     );
   }
 }
@@ -970,9 +981,7 @@ class _Notice extends StatelessWidget {
         children: [
           Icon(icon, size: 20, color: theme.colorScheme.primary),
           const SizedBox(width: 8),
-          Expanded(
-            child: Text(text, style: theme.textTheme.bodySmall),
-          ),
+          Expanded(child: Text(text, style: theme.textTheme.bodySmall)),
         ],
       ),
     );
