@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 /// Bridges to the optional Android HOME launcher alias in `MainActivity.kt`.
@@ -9,7 +10,7 @@ class AndroidLauncherService {
   static const MethodChannel _channel =
       MethodChannel('ir.dastresa.dastresa_mobile/launcher');
 
-  static bool get isSupported => Platform.isAndroid;
+  static bool get isSupported => !kIsWeb && Platform.isAndroid;
 
   static Future<bool> isEnabled() async {
     if (!isSupported) return false;

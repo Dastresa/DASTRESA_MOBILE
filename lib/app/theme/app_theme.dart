@@ -142,6 +142,8 @@ ThemeData buildAppTheme(ReaderThemeId themeId) {
     canvasColor: palette.background,
     cardColor: palette.surface,
     dividerColor: palette.divider,
+    focusColor: palette.accent.withValues(alpha: 0.18),
+    hoverColor: palette.accent.withValues(alpha: 0.08),
     textTheme: base.textTheme.copyWith(
       displaySmall: TextStyle(
         fontFamily: 'Vazirmatn',
@@ -361,7 +363,14 @@ ThemeData buildAppTheme(ReaderThemeId themeId) {
     chipTheme: base.chipTheme.copyWith(
       backgroundColor: palette.surface,
       selectedColor: palette.accent.withValues(alpha: 0.2),
-      side: BorderSide(color: palette.divider),
+      side: WidgetStateBorderSide.resolveWith(
+        (states) => BorderSide(
+          color: states.contains(WidgetState.selected)
+              ? palette.accent
+              : palette.divider,
+          width: states.contains(WidgetState.selected) ? 1.8 : 1.0,
+        ),
+      ),
       labelStyle: TextStyle(
         fontFamily: 'Vazirmatn',
         color: palette.text,
