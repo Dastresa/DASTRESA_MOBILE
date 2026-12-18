@@ -12,7 +12,6 @@ class DastresaLogo extends StatelessWidget {
     return Container(
       width: size,
       height: size,
-      padding: EdgeInsets.all(size * 0.14),
       decoration: BoxDecoration(
         color: theme.colorScheme.primary.withValues(alpha: 0.14),
         borderRadius: BorderRadius.circular(size * 0.28),
@@ -21,10 +20,13 @@ class DastresaLogo extends StatelessWidget {
           width: 1.6,
         ),
       ),
-      child: Image.asset(
-        'assets/images/logo.png',
-        fit: BoxFit.contain,
-        semanticLabel: 'Dastresa',
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(size * 0.24),
+        child: Image.asset(
+          'assets/images/logo.png',
+          fit: BoxFit.cover,
+          semanticLabel: 'Dastresa',
+        ),
       ),
     );
   }
