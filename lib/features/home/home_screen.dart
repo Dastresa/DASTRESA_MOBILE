@@ -17,7 +17,14 @@ import '../pdf_reader/reader_screen.dart';
 import '../settings/settings_screen.dart';
 
 class HomeScreen extends ConsumerStatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({
+    super.key,
+    this.onOpenMagnifier,
+    this.onOpenSettings,
+  });
+
+  final VoidCallback? onOpenMagnifier;
+  final VoidCallback? onOpenSettings;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -325,45 +332,102 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
           children: [
-            Row(
-              children: [
-                Icon(Icons.accessibility_new_rounded,
-                    size: 30, color: theme.colorScheme.primary),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        strings.appName,
-                        style: theme.textTheme.headlineSmall,
-                      ),
-                      Text(
-                        strings.tagline,
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ),
+            Card(
+              color: theme.colorScheme.primaryContainer,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: BorderSide(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.25),
                 ),
-                Semantics(
-                  label: strings['home_settings'],
-                  button: true,
-                  child: IconButton.filledTonal(
-                    onPressed: () => openSettingsScreen(context, ref),
-                    icon: const Icon(Icons.settings_rounded, size: 28),
-                  ),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          width: 48,
+                          height: 48,
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.primary,
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          child: Icon(
+                            Icons.accessibility_new_rounded,
+                            size: 28,
+                            color: theme.colorScheme.onPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                strings.appName,
+                                style: theme.textTheme.headlineSmall,
+                              ),
+                              Text(
+                                strings.tagline,
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        Semantics(
+                          label: strings['home_settings'],
+                          button: true,
+                          child: IconButton.filledTonal(
+                            onPressed: widget.onOpenSettings ??
+                                () => openSettingsScreen(context, ref),
+                            icon: const Icon(Icons.settings_rounded, size: 26),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        Chip(
+                          avatar: Icon(
+                            Icons.verified_user_outlined,
+                            size: 18,
+                            color: theme.colorScheme.primary,
+                          ),
+                          label: Text(strings['privacy_short']),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        Chip(
+                          avatar: Icon(
+                            Icons.person_outline_rounded,
+                            size: 18,
+                            color: theme.colorScheme.primary,
+                          ),
+                          label: Text(
+                            AccessibilityProfile.byId(settings.profileId)
+                                .label(fa),
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-            const SizedBox(height: 26),
+            const SizedBox(height: 22),
             Semantics(
               header: true,
               child: Text(
                 strings['home_greeting'],
-                style: theme.textTheme.headlineMedium?.copyWith(fontSize: 27),
+                style: theme.textTheme.headlineMedium?.copyWith(fontSize: 26),
               ),
             ),
-            const SizedBox(height: 18),
+            const SizedBox(height: 16),
             _PrimaryAction(
               icon: Icons.picture_as_pdf_rounded,
               title: strings['home_open_pdf'],
@@ -379,11 +443,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     icon: Icons.zoom_in_rounded,
                     title: strings['home_magnifier'],
                     subtitle: strings['home_magnifier_hint'],
-                    onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(
-                        builder: (_) => const MagnifierScreen(),
-                      ),
-                    ),
+                    onTap: widget.onOpenMagnifier ??
+                        () => Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const MagnifierScreen(),
+                              ),
+                            ),
                   ),
                 ),
                 const SizedBox(width: 14),
@@ -392,7 +457,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     icon: Icons.tune_rounded,
                     title: strings['home_settings'],
                     subtitle: strings['home_settings_hint'],
-                    onTap: () => openSettingsScreen(context, ref),
+                    onTap: widget.onOpenSettings ??
+                        () => openSettingsScreen(context, ref),
                   ),
                 ),
               ],

@@ -162,7 +162,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       if (_page > 0) const SizedBox(width: 12),
                       Expanded(
                         flex: 2,
-                        child: ElevatedButton.icon(
+                        child: FilledButton.icon(
                           onPressed: _saving ? null : _goNext,
                           icon: _saving
                               ? const SizedBox(
@@ -301,26 +301,21 @@ class _WelcomePage extends StatelessWidget {
         Text(strings['onboarding_language_body'],
             style: theme.textTheme.bodyMedium),
         const SizedBox(height: 20),
-        Row(
-          children: [
-            Expanded(
-              child: _LanguageCard(
-                label: 'فارسی',
-                subtitle: 'راست‌به‌چپ',
-                selected: settings.language == AppLanguage.fa,
-                onTap: () => onLanguage(AppLanguage.fa),
-              ),
+        SegmentedButton<AppLanguage>(
+          segments: const [
+            ButtonSegment<AppLanguage>(
+              value: AppLanguage.fa,
+              label: Text('فارسی (RTL)'),
+              icon: Icon(Icons.translate_rounded),
             ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: _LanguageCard(
-                label: 'English',
-                subtitle: 'Left to right',
-                selected: settings.language == AppLanguage.en,
-                onTap: () => onLanguage(AppLanguage.en),
-              ),
+            ButtonSegment<AppLanguage>(
+              value: AppLanguage.en,
+              label: Text('English (LTR)'),
+              icon: Icon(Icons.language_rounded),
             ),
           ],
+          selected: {settings.language},
+          onSelectionChanged: (selection) => onLanguage(selection.first),
         ),
         const SizedBox(height: 28),
         Row(
@@ -337,58 +332,6 @@ class _WelcomePage extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _LanguageCard extends StatelessWidget {
-  const _LanguageCard({
-    required this.label,
-    required this.subtitle,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final String subtitle;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = theme.colorScheme;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(20),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 22),
-          decoration: BoxDecoration(
-            color: selected
-                ? palette.primary.withValues(alpha: 0.14)
-                : theme.cardColor,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: selected ? palette.primary : palette.outline,
-              width: selected ? 2.2 : 1.2,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label,
-                  style: theme.textTheme.titleLarge?.copyWith(fontSize: 24)),
-              const SizedBox(height: 6),
-              Text(subtitle, style: theme.textTheme.bodySmall),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

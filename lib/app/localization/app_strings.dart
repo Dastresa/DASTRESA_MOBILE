@@ -206,6 +206,8 @@ const Map<String, String> _faStrings = {
   'home_contact_photo_clear': 'حذف تصویر',
   'tts_notification_channel': 'خوانش صوتی دسترسا',
   'tts_notification_title': 'دسترسا در حال خواندن',
+  'home_tab': 'خانه',
+  'magnifier_tab': 'ذره‌بین',
 };
 
 const Map<String, String> _enStrings = {
@@ -390,4 +392,6 @@ const Map<String, String> _enStrings = {
   'home_contact_photo_clear': 'Remove photo',
   'tts_notification_channel': 'Dastresa Audio Reading',
   'tts_notification_title': 'Dastresa Reading',
+  'home_tab': 'Home',
+  'magnifier_tab': 'Magnifier',
 };
