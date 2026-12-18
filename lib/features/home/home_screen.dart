@@ -351,13 +351,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                           width: 48,
                           height: 48,
                           decoration: BoxDecoration(
-                            color: theme.colorScheme.primary,
+                            color: theme.colorScheme.primary
+                                .withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: theme.colorScheme.primary,
+                              width: 1.8,
+                            ),
                           ),
                           child: Icon(
                             Icons.accessibility_new_rounded,
                             size: 28,
-                            color: theme.colorScheme.onPrimary,
+                            color: theme.colorScheme.primary,
                           ),
                         ),
                         const SizedBox(width: 12),
@@ -700,7 +705,19 @@ class _HubActionCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 34, color: theme.colorScheme.primary),
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.primary.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: theme.colorScheme.primary,
+                      width: 1.8,
+                    ),
+                  ),
+                  child: Icon(icon, size: 26, color: theme.colorScheme.primary),
+                ),
                 const SizedBox(height: 14),
                 Text(title, style: theme.textTheme.titleMedium),
                 const SizedBox(height: 4),

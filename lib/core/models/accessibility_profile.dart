@@ -67,7 +67,7 @@ class AccessibilityProfile {
       labelEn: 'Focus Reader',
       descriptionFa: 'متن روان و متعادل برای مطالعه طولانی',
       descriptionEn: 'Balanced reflow typography for long sessions',
-      themeId: ReaderThemeId.sepia,
+      themeId: ReaderThemeId.dark,
       fontScale: 1.35,
       lineHeight: 1.9,
       paragraphSpacing: 18,
