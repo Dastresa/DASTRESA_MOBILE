@@ -5,6 +5,7 @@ import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
 import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/widgets/dastresa_logo.dart';
 import '../settings/pin_field.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
@@ -215,9 +216,8 @@ class _StepHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(Icons.accessibility_new_rounded,
-                  size: 26, color: Theme.of(context).colorScheme.primary),
-              const SizedBox(width: 8),
+              const DastresaLogo(size: 36),
+              const SizedBox(width: 10),
               Text(
                 strings.appName,
                 style: Theme.of(context).textTheme.titleLarge,

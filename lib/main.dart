@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -58,6 +59,9 @@ Future<DastresaAudioHandler> _createAudioHandler() async {
 }
 
 Future<TtsCache> _createCache() async {
+  if (kIsWeb) {
+    return TtsCache.at(Directory('dastresa_tts'));
+  }
   try {
     return await TtsCache.create();
   } catch (_) {

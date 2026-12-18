@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/models/tts_params.dart';
@@ -26,7 +27,7 @@ class TtsCache {
 
   /// Used when the support directory is unavailable (e.g. a locked device).
   static TtsCache at(Directory dir) {
-    if (!dir.existsSync()) dir.createSync(recursive: true);
+    if (!kIsWeb && !dir.existsSync()) dir.createSync(recursive: true);
     return TtsCache._(dir);
   }
 
@@ -38,12 +39,13 @@ class TtsCache {
       );
 
   bool has(String text, TtsParams params) {
+    if (kIsWeb) return false;
     final file = fileFor(text, params);
     return file.existsSync() && file.lengthSync() > 512;
   }
 
   Future<int> totalBytes() async {
-    if (!directory.existsSync()) return 0;
+    if (kIsWeb || !directory.existsSync()) return 0;
     var total = 0;
     await for (final entity in directory.list()) {
       if (entity is File) total += await entity.length();
@@ -52,7 +54,7 @@ class TtsCache {
   }
 
   Future<void> clear() async {
-    if (!directory.existsSync()) return;
+    if (kIsWeb || !directory.existsSync()) return;
     await for (final entity in directory.list()) {
       try {
         await entity.delete(recursive: true);

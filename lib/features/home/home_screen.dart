@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
@@ -12,6 +13,7 @@ import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
 import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/widgets/dastresa_logo.dart';
 import '../magnifier/magnifier_screen.dart';
 import '../pdf_reader/reader_screen.dart';
 import '../settings/settings_screen.dart';
@@ -21,10 +23,12 @@ class HomeScreen extends ConsumerStatefulWidget {
     super.key,
     this.onOpenMagnifier,
     this.onOpenSettings,
+    this.onOpenMenu,
   });
 
   final VoidCallback? onOpenMagnifier;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onOpenMenu;
 
   @override
   ConsumerState<HomeScreen> createState() => _HomeScreenState();
@@ -47,7 +51,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 
   void _initShareSheet() {
-    if (!Platform.isAndroid && !Platform.isIOS) return;
+    if (kIsWeb || (!Platform.isAndroid && !Platform.isIOS)) return;
     try {
       _shareSubscription =
           ReceiveSharingIntent.instance.getMediaStream().listen(
@@ -356,24 +360,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 48,
-                        height: 48,
-                        decoration: BoxDecoration(
-                          color:
-                              theme.colorScheme.primary.withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: theme.colorScheme.primary,
-                            width: 1.8,
-                          ),
+                      if (widget.onOpenMenu != null) ...[
+                        IconButton.filledTonal(
+                          tooltip: strings['reader_menu'],
+                          onPressed: widget.onOpenMenu,
+                          icon: const Icon(Icons.menu_rounded, size: 26),
                         ),
-                        child: Icon(
-                          Icons.accessibility_new_rounded,
-                          size: 28,
-                          color: theme.colorScheme.primary,
-                        ),
-                      ),
+                        const SizedBox(width: 10),
+                      ],
+                      const DastresaLogo(size: 48),
                       const SizedBox(width: 12),
                       Expanded(
                         child: Column(

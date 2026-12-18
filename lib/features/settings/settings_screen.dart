@@ -126,7 +126,9 @@ class _PinGateDialogState extends State<_PinGateDialog> {
 }
 
 class SettingsScreen extends ConsumerStatefulWidget {
-  const SettingsScreen({super.key});
+  const SettingsScreen({super.key, this.onOpenMenu});
+
+  final VoidCallback? onOpenMenu;
 
   @override
   ConsumerState<SettingsScreen> createState() => _SettingsScreenState();
@@ -356,7 +358,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 tooltip: strings['close'],
                 icon: const Icon(Icons.close_rounded),
               )
-            : null,
+            : (widget.onOpenMenu != null
+                ? IconButton(
+                    onPressed: widget.onOpenMenu,
+                    tooltip: strings['reader_menu'],
+                    icon: const Icon(Icons.menu_rounded),
+                  )
+                : null),
       ),
       body: _secrets == null
           ? const Center(child: CircularProgressIndicator())
