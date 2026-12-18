@@ -87,7 +87,7 @@ class AppSettings {
     this.onboardingComplete = false,
     this.language = AppLanguage.fa,
     this.profileId = 'focus',
-    this.themeId = ReaderThemeId.sepia,
+    this.themeId = ReaderThemeId.dark,
     this.fontScale = 1.35,
     this.lineHeight = 1.9,
     this.paragraphSpacing = 18,

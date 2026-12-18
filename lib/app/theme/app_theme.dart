@@ -27,12 +27,12 @@ class ReaderPalette {
     switch (id) {
       case ReaderThemeId.light:
         return const ReaderPalette(
-          background: Color(0xFFF7F9FC),
+          background: Color(0xFFF8FAFC),
           surface: Color(0xFFFFFFFF),
-          text: Color(0xFF16202A),
-          mutedText: Color(0xFF4D5B6A),
-          accent: Color(0xFF0F6B63),
-          divider: Color(0xFFD7DEE8),
+          text: Color(0xFF0F172A),
+          mutedText: Color(0xFF475569),
+          accent: Color(0xFF0284C7),
+          divider: Color(0xFFCBD5E1),
           isDark: false,
         );
       case ReaderThemeId.sepia:
@@ -47,22 +47,22 @@ class ReaderPalette {
         );
       case ReaderThemeId.dark:
         return const ReaderPalette(
-          background: Color(0xFF11161C),
-          surface: Color(0xFF1A232D),
-          text: Color(0xFFE8EEF6),
-          mutedText: Color(0xFFADBACB),
-          accent: Color(0xFF7FD1C4),
-          divider: Color(0xFF2C3947),
+          background: Color(0xFF020617),
+          surface: Color(0xFF0F172A),
+          text: Color(0xFFF8FAFC),
+          mutedText: Color(0xFFCBD5E1),
+          accent: Color(0xFF38BDF8),
+          divider: Color(0xFF334155),
           isDark: true,
         );
       case ReaderThemeId.highContrast:
         return const ReaderPalette(
           background: Color(0xFF000000),
           surface: Color(0xFF0A0A0A),
-          text: Color(0xFFFFE066),
-          mutedText: Color(0xFFFFF3BF),
-          accent: Color(0xFFFFD000),
-          divider: Color(0xFF6B5B00),
+          text: Color(0xFFFDE047),
+          mutedText: Color(0xFFFEF08A),
+          accent: Color(0xFFFDE047),
+          divider: Color(0xFF854D0E),
           isDark: true,
         );
     }
@@ -88,24 +88,29 @@ ColorScheme _schemeFor(ReaderPalette p) {
       ? p.accent.withValues(alpha: 0.22)
       : p.accent.withValues(alpha: 0.14);
   final secondary =
-      p.isDark ? const Color(0xFF9DD9CF) : const Color(0xFF3C6E67);
+      p.isDark ? const Color(0xFF4ADE80) : const Color(0xFF16A34A);
   return ColorScheme(
     brightness: brightness,
     primary: p.accent,
-    onPrimary: p.isDark ? Colors.black : Colors.white,
+    onPrimary: p.isDark ? const Color(0xFF020617) : Colors.white,
     primaryContainer: primaryContainer,
     onPrimaryContainer: p.text,
     secondary: secondary,
-    onSecondary: p.isDark ? Colors.black : Colors.white,
+    onSecondary: p.isDark ? const Color(0xFF020617) : Colors.white,
     secondaryContainer: secondary.withValues(alpha: 0.16),
     onSecondaryContainer: p.text,
-    error: p.isDark ? const Color(0xFFFF8A80) : const Color(0xFF9B1C1C),
+    error: p.isDark ? const Color(0xFFF87171) : const Color(0xFFDC2626),
     onError: p.isDark ? Colors.black : Colors.white,
     surface: p.surface,
     surfaceContainerLowest: p.background,
-    surfaceContainerLow: p.surface,
+    surfaceContainerLow: p.isDark ? const Color(0xFF0B1220) : p.background,
     surfaceContainer: p.surface,
-    surfaceContainerHigh: Color.lerp(p.surface, p.divider, 0.28) ?? p.surface,
+    surfaceContainerHigh: p.isDark
+        ? const Color(0xFF1E293B)
+        : (Color.lerp(p.surface, p.divider, 0.28) ?? p.surface),
+    surfaceContainerHighest: p.isDark
+        ? const Color(0xFF263349)
+        : (Color.lerp(p.surface, p.divider, 0.45) ?? p.surface),
     onSurface: p.text,
     onSurfaceVariant: p.mutedText,
     outline: p.divider,
@@ -410,6 +415,24 @@ ThemeData buildAppTheme(ReaderThemeId themeId) {
         ),
       ),
       height: 72,
+    ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: palette.surface,
+      indicatorColor: palette.accent.withValues(alpha: 0.18),
+      selectedIconTheme: IconThemeData(color: palette.accent, size: 28),
+      unselectedIconTheme: IconThemeData(color: palette.mutedText, size: 26),
+      selectedLabelTextStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 15,
+        fontWeight: FontWeight.w700,
+        color: palette.text,
+      ),
+      unselectedLabelTextStyle: TextStyle(
+        fontFamily: 'Vazirmatn',
+        fontSize: 14,
+        fontWeight: FontWeight.w500,
+        color: palette.mutedText,
+      ),
     ),
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: {

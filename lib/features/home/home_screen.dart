@@ -326,116 +326,144 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final fa = settings.language == AppLanguage.fa;
     final theme = Theme.of(context);
     final recent = settings.recentDocuments;
+    final controller = ref.read(settingsControllerProvider.notifier);
 
     return Scaffold(
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
           children: [
-            Card(
-              color: theme.colorScheme.primaryContainer,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(24),
-                side: BorderSide(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.25),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          width: 48,
-                          height: 48,
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.primary,
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                          child: Icon(
-                            Icons.accessibility_new_rounded,
-                            size: 28,
-                            color: theme.colorScheme.onPrimary,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                strings.appName,
-                                style: theme.textTheme.headlineSmall,
-                              ),
-                              Text(
-                                strings.tagline,
-                                style: theme.textTheme.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                        Semantics(
-                          label: strings['home_settings'],
-                          button: true,
-                          child: IconButton.filledTonal(
-                            onPressed: widget.onOpenSettings ??
-                                () => openSettingsScreen(context, ref),
-                            icon: const Icon(Icons.settings_rounded, size: 26),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        Chip(
-                          avatar: Icon(
-                            Icons.verified_user_outlined,
-                            size: 18,
-                            color: theme.colorScheme.primary,
-                          ),
-                          label: Text(strings['privacy_short']),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        Chip(
-                          avatar: Icon(
-                            Icons.person_outline_rounded,
-                            size: 18,
-                            color: theme.colorScheme.primary,
-                          ),
-                          label: Text(
-                            AccessibilityProfile.byId(settings.profileId)
-                                .label(fa),
-                          ),
-                          visualDensity: VisualDensity.compact,
-                        ),
-                      ],
-                    ),
+            Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topRight,
+                  end: Alignment.bottomLeft,
+                  colors: [
+                    theme.colorScheme.primary.withValues(alpha: 0.14),
+                    theme.colorScheme.surfaceContainerLow,
+                    theme.colorScheme.surface,
                   ],
                 ),
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(
+                  color: theme.colorScheme.primary.withValues(alpha: 0.35),
+                  width: 1.5,
+                ),
               ),
-            ),
-            const SizedBox(height: 22),
-            Semantics(
-              header: true,
-              child: Text(
-                strings['home_greeting'],
-                style: theme.textTheme.headlineMedium?.copyWith(fontSize: 26),
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 48,
+                        height: 48,
+                        decoration: BoxDecoration(
+                          color:
+                              theme.colorScheme.primary.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: theme.colorScheme.primary,
+                            width: 1.8,
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.accessibility_new_rounded,
+                          size: 28,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              strings.appName,
+                              style: theme.textTheme.headlineSmall,
+                            ),
+                            Text(
+                              strings.tagline,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                          ],
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.secondary
+                              .withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: theme.colorScheme.secondary
+                                .withValues(alpha: 0.6),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.shield_outlined,
+                              size: 16,
+                              color: theme.colorScheme.secondary,
+                            ),
+                            const SizedBox(width: 6),
+                            Text(
+                              AccessibilityProfile.byId(settings.profileId)
+                                  .label(fa),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: theme.colorScheme.secondary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 18),
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      strings['home_greeting'],
+                      style: theme.textTheme.headlineMedium
+                          ?.copyWith(fontSize: 25),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    strings['home_open_pdf_hint'],
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: _picking ? null : _openPdf,
+                      icon: _picking
+                          ? SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.6,
+                                color: theme.colorScheme.onPrimary,
+                              ),
+                            )
+                          : const Icon(Icons.picture_as_pdf_rounded, size: 24),
+                      label: Text(strings['home_open_pdf']),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: 16),
-            _PrimaryAction(
-              icon: Icons.picture_as_pdf_rounded,
-              title: strings['home_open_pdf'],
-              subtitle: strings['home_open_pdf_hint'],
-              busy: _picking,
-              onTap: _openPdf,
-            ),
-            const SizedBox(height: 14),
             Row(
               children: [
                 Expanded(
@@ -451,7 +479,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             ),
                   ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 12),
                 Expanded(
                   child: _HubActionCard(
                     icon: Icons.tune_rounded,
@@ -459,6 +487,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     subtitle: strings['home_settings_hint'],
                     onTap: widget.onOpenSettings ??
                         () => openSettingsScreen(context, ref),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _HubActionCard(
+                    icon: Icons.linear_scale_rounded,
+                    title: strings['reader_ruler'],
+                    subtitle: settings.showReadingRuler
+                        ? strings['home_reading_ruler_on']
+                        : strings['optional'],
+                    active: settings.showReadingRuler,
+                    onTap: controller.toggleRuler,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _HubActionCard(
+                    icon: Icons.contrast_rounded,
+                    title: strings['reader_high_contrast'],
+                    subtitle: strings['reader_contrast'],
+                    active: settings.highContrastPdf,
+                    onTap: controller.toggleHighContrastPdf,
                   ),
                 ),
               ],
@@ -587,124 +641,76 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   }
 }
 
-class _PrimaryAction extends StatelessWidget {
-  const _PrimaryAction({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.busy = false,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final bool busy;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Semantics(
-      button: true,
-      label: title,
-      hint: subtitle,
-      child: Material(
-        color: theme.colorScheme.primary,
-        borderRadius: BorderRadius.circular(26),
-        child: InkWell(
-          onTap: busy ? null : onTap,
-          borderRadius: BorderRadius.circular(26),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 26),
-            child: Row(
-              children: [
-                Container(
-                  width: 62,
-                  height: 62,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.onPrimary.withValues(alpha: 0.18),
-                    borderRadius: BorderRadius.circular(18),
-                  ),
-                  child: busy
-                      ? Padding(
-                          padding: const EdgeInsets.all(16),
-                          child: CircularProgressIndicator(
-                            strokeWidth: 3,
-                            color: theme.colorScheme.onPrimary,
-                          ),
-                        )
-                      : Icon(icon,
-                          size: 36, color: theme.colorScheme.onPrimary),
-                ),
-                const SizedBox(width: 18),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.titleLarge?.copyWith(
-                          color: theme.colorScheme.onPrimary,
-                          fontSize: 24,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        subtitle,
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: theme.colorScheme.onPrimary
-                              .withValues(alpha: 0.86),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                Icon(Icons.arrow_forward_rounded,
-                    color: theme.colorScheme.onPrimary, size: 28),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _HubActionCard extends StatelessWidget {
   const _HubActionCard({
     required this.icon,
     required this.title,
     required this.subtitle,
     required this.onTap,
+    this.active = false,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final VoidCallback onTap;
+  final bool active;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final accent = theme.colorScheme.primary;
     return Semantics(
       button: true,
+      selected: active,
       label: title,
       hint: subtitle,
       child: Card(
+        color: active ? accent.withValues(alpha: 0.1) : theme.cardColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(
+            color: active ? accent : theme.dividerColor,
+            width: active ? 1.8 : 1.2,
+          ),
+        ),
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(22),
+          borderRadius: BorderRadius.circular(20),
           child: Padding(
             padding: const EdgeInsets.all(18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(icon, size: 34, color: theme.colorScheme.primary),
+                Row(
+                  children: [
+                    Container(
+                      width: 46,
+                      height: 46,
+                      decoration: BoxDecoration(
+                        color: accent.withValues(alpha: 0.15),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: accent,
+                          width: 1.8,
+                        ),
+                      ),
+                      child: Icon(icon, size: 24, color: accent),
+                    ),
+                    const Spacer(),
+                    if (active)
+                      Icon(Icons.check_circle_rounded, size: 22, color: accent),
+                  ],
+                ),
                 const SizedBox(height: 14),
                 Text(title, style: theme.textTheme.titleMedium),
                 const SizedBox(height: 4),
-                Text(subtitle, style: theme.textTheme.bodySmall),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall,
+                ),
               ],
             ),
           ),
