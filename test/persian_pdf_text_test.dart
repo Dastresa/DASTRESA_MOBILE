@@ -89,6 +89,63 @@ void main() {
     });
   });
 
+  group('normalizeExtractedPdfRange (selected formatted pdfrx range)', () {
+    late String rawText;
+    late List<GlyphBox> rawBoxes;
+    late String formattedText;
+    late int selectionStart;
+    late int selectionEnd;
+
+    setUpAll(() {
+      final fixture = _loadPage2Fixture();
+      rawText = fixture.text;
+      rawBoxes = fixture.boxes;
+      // pdfrx formatted page text equals raw PDFium text minus carriage
+      // returns, and rewrites glyph geometry for spaces/segments.
+      formattedText = rawText.replaceAll('\r', '');
+      selectionStart = formattedText.indexOf(
+        'نام عملیات نظامی آمریکا علیه ایران',
+      );
+      selectionEnd =
+          formattedText.indexOf('را می کاود.', selectionStart) +
+          'را می کاود.'.length;
+      expect(selectionStart, greaterThanOrEqualTo(0));
+      expect(selectionEnd, greaterThan(selectionStart));
+    });
+
+    test('recovers raw glyph order for selected mixed Persian/Latin text', () {
+      final selected = normalizeExtractedPdfRange(
+        rawText: rawText,
+        rawBoxes: rawBoxes,
+        formattedText: formattedText,
+        start: selectionStart,
+        end: selectionEnd,
+      );
+
+      expect(selected, contains('«خشم حماسی» (Operation Epic Fury)، به سبب'));
+      expect(selected, contains('(Force) را می کاود.'));
+      expect(selected, contains('مقالاتی چون «ایلیاد یا شعر زور»'));
+      expect(selected, isNot(contains('OperationEpic')));
+      expect(selected, isNot(contains('Fu ry')));
+      expect(selected, isNot(contains('Forc e')));
+      expect(selected, isNot(contains(')Operation')));
+      expect(selected, isNot(contains(') Force')));
+      expect(selected, isNot(contains('»خشم')));
+      expect(selected.split('\n'), hasLength(4));
+    });
+
+    test('keeps non-RTL selections unchanged', () {
+      final selected = normalizeExtractedPdfRange(
+        rawText: 'Levinas 1961.\r\n',
+        rawBoxes: const [],
+        formattedText: 'Levinas 1961.\n',
+        start: 0,
+        end: 'Levinas 1961.'.length,
+      );
+      expect(selected, 'Levinas 1961.');
+    });
+  });
+
   group('repairExtractedPersianText fallback', () {
     test('repairs reversed Latin and flipped Persian parentheses', () {
       const raw =
