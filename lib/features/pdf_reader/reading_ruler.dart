@@ -74,18 +74,6 @@ class ReadingRulerOverlay extends StatelessWidget {
                         ),
                       ),
                     ),
-                    alignment: Alignment.center,
-                    child: Container(
-                      width: 64,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: Theme.of(context)
-                            .colorScheme
-                            .primary
-                            .withValues(alpha: 0.85),
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
                   ),
                 ),
               ),
