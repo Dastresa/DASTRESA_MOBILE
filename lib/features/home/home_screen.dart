@@ -463,19 +463,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           children: [
             Container(
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: AlignmentDirectional.topStart,
-                  end: AlignmentDirectional.bottomEnd,
-                  colors: [
-                    theme.colorScheme.primary.withValues(alpha: 0.14),
-                    theme.colorScheme.surfaceContainerLow,
-                    theme.colorScheme.surface,
-                  ],
-                ),
+                color: theme.colorScheme.surfaceContainerLow,
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.35),
-                  width: 1.5,
+                  color: theme.dividerColor,
+                  width: 1.2,
                 ),
               ),
               padding: const EdgeInsets.all(20),

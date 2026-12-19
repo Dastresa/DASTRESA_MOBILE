@@ -79,10 +79,11 @@ class _PinGateDialogState extends State<_PinGateDialog> {
     final strings = context.strings;
     return AlertDialog(
       title: Text(strings['lock_title']),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
           Text(strings['lock_body']),
           const SizedBox(height: 18),
           PinField(
@@ -105,6 +106,7 @@ class _PinGateDialogState extends State<_PinGateDialog> {
             ),
           ],
         ],
+      ),
       ),
       actions: [
         TextButton(
@@ -280,20 +282,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final strings = context.strings;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(strings['settings_remove_pin']),
-        content: Text(strings['settings_pin_desc']),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(strings['cancel']),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(strings['settings_remove_pin']),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return AlertDialog(
+          title: Text(strings['settings_remove_pin']),
+          content: Text(strings['settings_pin_desc']),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(strings['cancel']),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              child: Text(strings['settings_remove_pin']),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true) return;
     await ref.read(secureConfigStoreProvider).setSettingsPin('');
@@ -313,20 +322,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final strings = context.strings;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(strings['settings_reset']),
-        content: Text(strings['settings_reset_confirm']),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(strings['cancel']),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(strings['settings_reset']),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return AlertDialog(
+          title: Text(strings['settings_reset']),
+          content: Text(strings['settings_reset_confirm']),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(strings['cancel']),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              child: Text(strings['settings_reset']),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true) return;
     await ref
@@ -814,9 +830,10 @@ class _NewPinDialogState extends State<_NewPinDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       title: Text(widget.strings['settings_set_pin']),
-      content: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           PinField(
             label: widget.strings['onboarding_pin_title'],
             controller: _pin,
@@ -841,6 +858,7 @@ class _NewPinDialogState extends State<_NewPinDialog> {
             ),
           ],
         ],
+      ),
       ),
       actions: [
         TextButton(

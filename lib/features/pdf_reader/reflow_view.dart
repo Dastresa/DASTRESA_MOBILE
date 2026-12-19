@@ -76,6 +76,7 @@ class ReflowView extends StatelessWidget {
     this.activeChunkStart,
     this.topPadding = 20,
     this.bottomPadding = 140,
+    this.onCreateHighlight,
   });
 
   final String text;
@@ -84,6 +85,7 @@ class ReflowView extends StatelessWidget {
   final int? activeChunkStart;
   final double topPadding;
   final double bottomPadding;
+  final ValueChanged<String>? onCreateHighlight;
 
   int? _activeParagraph(List<TextParagraph> paragraphs) {
     final start = activeChunkStart;
@@ -169,19 +171,47 @@ class ReflowView extends StatelessWidget {
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(12),
                 border: isActive
-                    ? Border(
-                        right: BorderSide(
+                    ? BorderDirectional(
+                        start: BorderSide(
                           color: palette.accent,
                           width: 5,
                         ),
                       )
                     : null,
               ),
-              child: Text(
+              child: SelectableText(
                 paragraph.text,
                 textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
                 textAlign: TextAlign.start,
                 style: bodyStyle,
+                contextMenuBuilder: (context, editableTextState) {
+                  final items = List<ContextMenuButtonItem>.from(
+                    editableTextState.contextMenuButtonItems,
+                  );
+                  final value = editableTextState.textEditingValue;
+                  final selection = value.selection;
+                  if (onCreateHighlight != null &&
+                      selection.isValid &&
+                      !selection.isCollapsed) {
+                    final selected = selection.textInside(value.text).trim();
+                    if (selected.isNotEmpty) {
+                      items.insert(
+                        0,
+                        ContextMenuButtonItem(
+                          label: strings['highlight_create'],
+                          onPressed: () {
+                            ContextMenuController.removeAny();
+                            onCreateHighlight!(selected);
+                          },
+                        ),
+                      );
+                    }
+                  }
+                  return AdaptiveTextSelectionToolbar.buttonItems(
+                    anchors: editableTextState.contextMenuAnchors,
+                    buttonItems: items,
+                  );
+                },
               ),
             );
           },

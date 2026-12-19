@@ -13,6 +13,7 @@ import '../../core/contracts/speech_engine.dart';
 import '../../core/contracts/summary_provider.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/utils/persian_text.dart';
+import '../highlight/highlight_card_sheet.dart';
 import '../summary/summary_sheet.dart';
 import 'reading_ruler.dart';
 import 'reflow_view.dart';
@@ -36,6 +37,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
 enum _ReaderMenuAction {
   toc,
   jump,
+  highlight,
   ruler,
   invert,
   contrast,
@@ -236,7 +238,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     try {
       final pageText = await document.pages[page - 1]
           .loadStructuredText(ensureLoaded: true);
-      final text = pageText.fullText.trim();
+      final text = _normalizePageText(pageText);
       if (!mounted) return text;
       setState(() {
         _pageTexts[page] = text;
@@ -330,24 +332,42 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
+  int? _parsePageNumber(String raw) {
+    final buffer = StringBuffer();
+    for (final rune in raw.runes) {
+      if (rune >= 0x30 && rune <= 0x39) {
+        buffer.writeCharCode(rune);
+      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+        buffer.writeCharCode(0x30 + (rune - 0x06F0));
+      } else if (rune >= 0x0660 && rune <= 0x0669) {
+        buffer.writeCharCode(0x30 + (rune - 0x0660));
+      }
+    }
+    return int.tryParse(buffer.toString());
+  }
+
   Future<void> _askJump() async {
     final strings = context.strings;
+    final fa = ref.read(settingsControllerProvider).language == AppLanguage.fa;
     final controller = TextEditingController(text: '$_page');
     final result = await showDialog<int>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(strings['reader_jump']),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: strings['reader_jump_hint'],
-            helperText: '1 – $_pageCount',
-          ),
-          onSubmitted: (value) => Navigator.pop(
-            context,
-            int.tryParse(value.replaceAll(RegExp(r'[^0-9]'), '')),
+        content: SingleChildScrollView(
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(
+              labelText: strings['reader_jump_hint'],
+              helperText: fa
+                  ? '${toPersianDigits('1')} – ${toPersianDigits('$_pageCount')}'
+                  : '1 – $_pageCount',
+            ),
+            onSubmitted: (value) =>
+                Navigator.pop(context, _parsePageNumber(value)),
           ),
         ),
         actions: [
@@ -356,10 +376,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             child: Text(strings['cancel']),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(
-              context,
-              int.tryParse(controller.text.replaceAll(RegExp(r'[^0-9]'), '')),
-            ),
+            onPressed: () =>
+                Navigator.pop(context, _parsePageNumber(controller.text)),
             child: Text(strings['reader_go']),
           ),
         ],
@@ -506,6 +524,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       case _ReaderMenuAction.jump:
         await _askJump();
         return;
+      case _ReaderMenuAction.highlight:
+        final text = await _ensurePageText(_page);
+        if (!mounted) return;
+        await showHighlightCardSheet(
+          context: context,
+          initialText: text,
+          documentTitle: widget.title,
+          pageNumber: _page,
+        );
+        return;
       case _ReaderMenuAction.ruler:
         await controller.toggleRuler();
         return;
@@ -612,6 +640,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       child: ListTile(
                         leading: const Icon(Icons.pin_rounded),
                         title: Text(strings['reader_jump']),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _ReaderMenuAction.highlight,
+                      child: ListTile(
+                        leading: const Icon(Icons.format_quote_rounded),
+                        title: Text(strings['highlight_create']),
                       ),
                     ),
                     CheckedPopupMenuItem(
@@ -747,6 +782,66 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               color: palette.isDark ? Colors.black : Colors.black87,
             ),
           ),
+        if (!_chromeVisible && _pageCount > 1)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 20,
+            child: SafeArea(
+              top: false,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton.filledTonal(
+                    onPressed:
+                        _page > 1 ? () => _jumpToPage(_page - 1) : null,
+                    tooltip: strings['reader_prev'],
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(52, 52),
+                      backgroundColor:
+                          palette.surface.withValues(alpha: 0.88),
+                      side: BorderSide(color: palette.divider, width: 1.2),
+                    ),
+                    icon: const Icon(Icons.navigate_before_rounded, size: 30),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surface.withValues(alpha: 0.88),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: palette.divider, width: 1.2),
+                    ),
+                    child: Text(
+                      settings.language == AppLanguage.fa
+                          ? '${toPersianDigits('$_page')} / ${toPersianDigits('$_pageCount')}'
+                          : '$_page / $_pageCount',
+                      style: TextStyle(
+                        color: palette.text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton.filledTonal(
+                    onPressed: _page < _pageCount
+                        ? () => _jumpToPage(_page + 1)
+                        : null,
+                    tooltip: strings['reader_next'],
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(52, 52),
+                      backgroundColor:
+                          palette.surface.withValues(alpha: 0.88),
+                      side: BorderSide(color: palette.divider, width: 1.2),
+                    ),
+                    icon: const Icon(Icons.navigate_next_rounded, size: 30),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -768,6 +863,28 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       params: PdfViewerParams(
         backgroundColor: palette.background,
         layoutStrategy: const SequentialPagesLayout(margin: 10),
+        customizeContextMenuItems: (params, items) {
+          if (!params.textSelectionDelegate.hasSelectedText) return;
+          items.insert(
+            0,
+            ContextMenuButtonItem(
+              label: context.strings['highlight_create'],
+              onPressed: () async {
+                final ranges = await params.textSelectionDelegate
+                    .getSelectedTextRanges();
+                final selected = _normalizeSelectedRanges(ranges);
+                params.dismissContextMenu();
+                if (!mounted || selected.trim().isEmpty) return;
+                await showHighlightCardSheet(
+                  context: context,
+                  initialText: selected,
+                  documentTitle: widget.title,
+                  pageNumber: _page,
+                );
+              },
+            ),
+          );
+        },
         onViewerReady: (document, controller) {
           if (!mounted) return;
           final target = _page.clamp(1, _pageCount == 0 ? 1 : _pageCount);
@@ -831,6 +948,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             palette: palette,
             activeChunkStart: _speech.activeChunk?.start,
             topPadding: 18,
+            onCreateHighlight: (selected) => showHighlightCardSheet(
+              context: context,
+              initialText: selected,
+              documentTitle: widget.title,
+              pageNumber: _page,
+            ),
           ),
         ),
         if (extracting)
@@ -1018,4 +1141,56 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       ),
     );
   }
+}
+
+String _normalizePageText(PdfPageText pageText) {
+  final text = pageText.fullText;
+  if (text.trim().isEmpty) return '';
+  return _normalizeTextSlice(text, pageText.charRects, 0, text.length);
+}
+
+String _normalizeSelectedRanges(List<PdfPageTextRange> ranges) {
+  final parts = <String>[];
+  for (final range in ranges) {
+    final pageText = range.pageText;
+    final fullText = pageText.fullText;
+    final start = range.start.clamp(0, fullText.length);
+    final end = range.end.clamp(start, fullText.length);
+    if (start == end) continue;
+    final normalized =
+        _normalizeTextSlice(fullText, pageText.charRects, start, end);
+    if (normalized.isNotEmpty) parts.add(normalized);
+  }
+  return parts.join('\n');
+}
+
+String _normalizeTextSlice(
+  String fullText,
+  List<PdfRect> charRects,
+  int start,
+  int end,
+) {
+  final slice = fullText.substring(start, end);
+  if (slice.trim().isEmpty) return '';
+  // Keep non-RTL documents byte-for-byte as extracted; the geometry pass is
+  // only needed to recover RTL visual order from PDF glyph positions. Use the
+  // whole page text for this check so a Latin-only selection (for example
+  // "(Force)") on a Persian page still gets visual-to-logical reconstruction.
+  if (!containsRtlScript(fullText)) return slice.trim();
+  if (charRects.length == fullText.length &&
+      start >= 0 &&
+      end <= charRects.length) {
+    final boxes = <GlyphBox>[
+      for (var i = start; i < end; i++)
+        (
+          left: charRects[i].left,
+          bottom: charRects[i].bottom,
+          right: charRects[i].right,
+          top: charRects[i].top,
+        ),
+    ];
+    final normalized = normalizeExtractedPdfText(slice, boxes).trim();
+    if (normalized.isNotEmpty) return normalized;
+  }
+  return repairExtractedPersianText(slice).trim();
 }

@@ -1,4 +1,10 @@
+import 'dart:math' as math;
+
 const String _persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+
+/// Bounding box of a single PDF glyph in page coordinates, with `top` greater
+/// than `bottom`.
+typedef GlyphBox = ({double left, double bottom, double right, double top});
 
 /// Replaces Latin digits with Persian ones for a native reading experience.
 String toPersianDigits(String input) {
@@ -10,6 +16,9 @@ String toPersianDigits(String input) {
   }
   return buffer.toString();
 }
+
+/// True when [input] contains at least one RTL-script letter.
+bool containsRtlScript(String input) => input.runes.any(_isRtlLetter);
 
 /// True when the text is predominantly Arabic-script, used to choose a
 /// suitable text direction for mixed content.
@@ -39,4 +48,483 @@ String normalizeForSpeech(String input) {
       .replaceAll(RegExp(r'[\u200D\uFEFF]'), '')
       .replaceAll(RegExp(r'\r\n'), '\n')
       .trim();
+}
+
+/// Restores Persian text extracted from a PDF by PDFium into logical reading
+/// order using the glyph geometry.
+///
+/// PDFium returns characters in content-stream order, which for many Persian
+/// (Word-exported) PDFs means that visual glyph order, superscripts, mirrored
+/// brackets and Latin phrases embedded in RTL lines end up in the wrong place.
+/// Here each physical line is rebuilt from the character boxes, brackets are
+/// paired and resolved with the bidi rules, and the line is reordered into
+/// logical order. The raw newlines from PDFium are ignored because they often
+/// mark text-run boundaries rather than real line breaks.
+///
+/// [text] and [boxes] must describe the same characters. When they do not
+/// (for example when geometry is unavailable), a conservative string-level
+/// repair is applied instead.
+String normalizeExtractedPdfText(String text, List<GlyphBox> boxes) {
+  if (text.isEmpty) return '';
+
+  List<int> codes;
+  if (text.runes.length == boxes.length) {
+    codes = text.runes.toList(growable: false);
+  } else if (text.length == boxes.length) {
+    codes = text.codeUnits;
+  } else {
+    return repairExtractedPersianText(text);
+  }
+
+  final glyphs = <_Glyph>[];
+  final marks = <_Glyph>[];
+  for (var i = 0; i < codes.length; i++) {
+    final code = codes[i];
+    if (code == 0x0A || code == 0x0D) continue;
+    final box = boxes[i];
+    final glyph = _Glyph(
+      index: i,
+      code: code,
+      left: box.left,
+      bottom: box.bottom,
+      right: box.right,
+      top: box.top,
+    );
+    if (_isCombiningMark(code)) {
+      marks.add(glyph);
+    } else {
+      glyphs.add(glyph);
+    }
+  }
+  if (glyphs.isEmpty) return '';
+
+  // Combining marks are often placed slightly off their base letter and may
+  // even be emitted far apart from it. Attach each one to the nearest base on
+  // the same line (small vertical differences should not outweigh x).
+  for (final mark in marks) {
+    _Glyph? best;
+    var bestScore = double.infinity;
+    for (final glyph in glyphs) {
+      if (_isSpace(glyph.code)) continue;
+      final dx = (mark.cx - glyph.cx).abs();
+      final dy = (mark.cy - glyph.cy).abs();
+      final score = dx + 0.25 * dy;
+      if (score < bestScore) {
+        bestScore = score;
+        best = glyph;
+      }
+    }
+    if (best != null && bestScore < 60) best.marks.add(mark);
+  }
+
+  // Group base glyphs into physical lines by vertical position.
+  final byY = List<_Glyph>.of(glyphs)..sort((a, b) => b.cy.compareTo(a.cy));
+  final lines = <List<_Glyph>>[];
+  for (final glyph in byY) {
+    var placed = false;
+    if (lines.isNotEmpty) {
+      final current = lines.last;
+      var sumCy = 0.0;
+      var sumHeight = 0.0;
+      for (final item in current) {
+        sumCy += item.cy;
+        sumHeight += item.height;
+      }
+      final lineCy = sumCy / current.length;
+      final lineHeight = sumHeight / current.length;
+      final tolerance =
+          0.55 * math.max(math.max(glyph.height, lineHeight), 8.0);
+      if ((glyph.cy - lineCy).abs() <= tolerance) {
+        current.add(glyph);
+        placed = true;
+      }
+    }
+    if (!placed) lines.add([glyph]);
+  }
+
+  final output = <String>[];
+  for (final line in lines) {
+    final visual = List<_Glyph>.of(line)
+      ..sort((a, b) {
+        final byX = a.cx.compareTo(b.cx);
+        return byX != 0 ? byX : a.index.compareTo(b.index);
+      });
+
+    // Drop phantom spaces that PDFium sometimes inserts overlapping adjacent
+    // glyphs inside a single word. Real word gaps are not negative.
+    final kept = <_Glyph>[];
+    for (var i = 0; i < visual.length; i++) {
+      final glyph = visual[i];
+      if (_isSpace(glyph.code)) {
+        _Glyph? left;
+        _Glyph? right;
+        for (var j = i - 1; j >= 0; j--) {
+          if (!_isSpace(visual[j].code)) {
+            left = visual[j];
+            break;
+          }
+        }
+        for (var j = i + 1; j < visual.length; j++) {
+          if (!_isSpace(visual[j].code)) {
+            right = visual[j];
+            break;
+          }
+        }
+        if (left != null && right != null) {
+          final gap = right.left - left.right;
+          if (gap < -0.12) continue;
+        }
+      }
+      kept.add(glyph);
+    }
+
+    final resolved = _resolveLine(kept);
+    final cleaned = _cleanupExtractedLine(resolved);
+    if (cleaned.isNotEmpty) output.add(cleaned);
+  }
+  return output.join('\n');
+}
+
+/// String-only fallback used when glyph geometry is unavailable.
+///
+/// It repairs the most visible extraction artifacts: mirrored guillemets,
+/// reversed parenthesized Latin phrases such as `) Fury Epic Operation)`,
+/// flipped round parentheses and Latin digits inside Persian text.
+String repairExtractedPersianText(String input) {
+  var text = input.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
+
+  // Parentheses are safe to repair at string level: a reversed Latin
+  // parenthetical has two closing parens `) ... )`, and flipped round parens
+  // only appear when the paren depth goes negative. Guillemets are left to the
+  // geometry-aware normalizer because continuation lines can legitimately
+  // start with a closing `»`.
+  const latinWords = r'[A-Za-z][A-Za-z0-9.\x27\u2019&/+-]*';
+  String reverseLatinWords(String value) =>
+      value.trim().split(RegExp(r'\s+')).reversed.join(' ');
+  text = text.replaceAllMapped(
+    RegExp('\\)\\s*($latinWords(?:\\s+$latinWords)*)\\s*\\)'),
+    (m) => '(${reverseLatinWords(m[1]!)})',
+  );
+  text = text.replaceAllMapped(
+    RegExp('\\(\\s*($latinWords(?:\\s+$latinWords)*)\\s*\\('),
+    (m) => '(${reverseLatinWords(m[1]!)})',
+  );
+
+  final lines = text.split('\n').map((line) {
+    var value = line;
+    if (_hasNegativeParenDepth(value)) {
+      value = value.replaceAllMapped(
+        RegExp(r'\)([^()\n]*?)\('),
+        (m) => '(${m[1]})',
+      );
+    }
+    return _cleanupExtractedLine(value);
+  });
+  return lines.join('\n');
+}
+
+bool _hasNegativeParenDepth(String line) {
+  var depth = 0;
+  for (final rune in line.runes) {
+    if (rune == 0x28) {
+      depth++;
+    } else if (rune == 0x29) {
+      depth--;
+      if (depth < 0) return true;
+    }
+  }
+  return false;
+}
+
+const Set<int> _spaces = {
+  0x20, 0x09, 0xA0, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, //
+  0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200A, 0x202F,
+};
+
+const Map<int, int> _openToClose = {
+  0x28: 0x29, // ( )
+  0x5B: 0x5D, // [ ]
+  0x7B: 0x7D, // { }
+  0xAB: 0xBB, // « »
+  0x2039: 0x203A, // ‹ ›
+  0x27E8: 0x27E9, // ⟨ ⟩
+};
+
+const Map<int, int> _closeToOpen = {
+  0x29: 0x28,
+  0x5D: 0x5B,
+  0x7D: 0x7B,
+  0xBB: 0xAB,
+  0x203A: 0x2039,
+  0x27E9: 0x27E8,
+};
+
+const Map<int, int> _mirror = {..._openToClose, ..._closeToOpen};
+
+bool _isSpace(int code) => _spaces.contains(code);
+
+bool _isCombiningMark(int code) =>
+    (code >= 0x064B && code <= 0x065F) ||
+    code == 0x0670 ||
+    (code >= 0x0610 && code <= 0x061A) ||
+    (code >= 0x06D6 && code <= 0x06ED) ||
+    code == 0x200C ||
+    code == 0x200D;
+
+bool _isRtlLetter(int code) {
+  if (code >= 0x0590 && code <= 0x08FF) {
+    if (code >= 0x0600 && code <= 0x0605) return false;
+    if (code >= 0x0660 && code <= 0x0669) return false;
+    if (code >= 0x06F0 && code <= 0x06F9) return false;
+    return true;
+  }
+  return (code >= 0xFB1D && code <= 0xFDFF) ||
+      (code >= 0xFE70 && code <= 0xFEFC);
+}
+
+bool _isLatinLetter(int code) =>
+    (code >= 0x41 && code <= 0x5A) ||
+    (code >= 0x61 && code <= 0x7A) ||
+    (code >= 0xC0 && code <= 0x24F);
+
+bool _isDigit(int code) =>
+    (code >= 0x30 && code <= 0x39) ||
+    (code >= 0x0660 && code <= 0x0669) ||
+    (code >= 0x06F0 && code <= 0x06F9);
+
+enum _Strength { neutral, rtl, ltr, number }
+
+_Strength _strength(int code) {
+  if (_isRtlLetter(code)) return _Strength.rtl;
+  if (_isLatinLetter(code)) return _Strength.ltr;
+  if (_isDigit(code)) return _Strength.number;
+  return _Strength.neutral;
+}
+
+({int open, int close})? _bracketFamily(int code) {
+  final close = _openToClose[code];
+  if (close != null) return (open: code, close: close);
+  final open = _closeToOpen[code];
+  if (open != null) return (open: open, close: code);
+  return null;
+}
+
+class _Glyph {
+  _Glyph({
+    required this.index,
+    required this.code,
+    required this.left,
+    required this.bottom,
+    required this.right,
+    required this.top,
+  });
+
+  final int index;
+  final int code;
+  final double left;
+  final double bottom;
+  final double right;
+  final double top;
+  final List<_Glyph> marks = [];
+
+  double get cx => (left + right) / 2;
+  double get cy => (top + bottom) / 2;
+  double get height => (top - bottom).abs();
+
+  String get marksText {
+    if (marks.isEmpty) return '';
+    final ordered = List<_Glyph>.of(marks)
+      ..sort((a, b) => a.index.compareTo(b.index));
+    final buffer = StringBuffer();
+    for (final mark in ordered) {
+      buffer.writeCharCode(mark.code);
+    }
+    return buffer.toString();
+  }
+}
+
+String _resolveLine(List<_Glyph> visual) {
+  final n = visual.length;
+  if (n == 0) return '';
+
+  final codes = List<int>.generate(n, (i) => visual[i].code);
+  final strengths = List<_Strength>.generate(n, (i) => _strength(codes[i]));
+  final levels = List<int?>.filled(n, null);
+  final overrides = <int, int>{};
+
+  // Pair brackets in visual order. Some PDFs map the opening Latin
+  // parenthesis to ')' as well, so an unmatched closing glyph is treated as a
+  // visual opener when its matching closer follows.
+  final stack = <({int index, int open, int close})>[];
+  final pairs = <({int openIndex, int closeIndex})>[];
+  for (var i = 0; i < n; i++) {
+    final family = _bracketFamily(codes[i]);
+    if (family == null) continue;
+    if (stack.isNotEmpty &&
+        stack.last.open == family.open &&
+        stack.last.close == family.close) {
+      final opener = stack.removeLast();
+      pairs.add((openIndex: opener.index, closeIndex: i));
+    } else {
+      stack.add((index: i, open: family.open, close: family.close));
+    }
+  }
+
+  for (final pair in pairs) {
+    var hasLtr = false;
+    var hasRtl = false;
+    var ltrCount = 0;
+    var rtlCount = 0;
+    for (var i = pair.openIndex + 1; i < pair.closeIndex; i++) {
+      if (strengths[i] == _Strength.ltr) {
+        hasLtr = true;
+        ltrCount++;
+      } else if (strengths[i] == _Strength.rtl) {
+        hasRtl = true;
+        rtlCount++;
+      }
+    }
+    final int direction;
+    if (hasLtr && !hasRtl) {
+      direction = 2;
+    } else if (hasLtr && hasRtl) {
+      direction = ltrCount >= rtlCount ? 2 : 1;
+    } else if (hasRtl) {
+      direction = 1;
+    } else {
+      direction = 2;
+    }
+    levels[pair.openIndex] = direction;
+    levels[pair.closeIndex] = direction;
+    if (direction == 2) {
+      final family = _bracketFamily(codes[pair.openIndex])!;
+      overrides[pair.openIndex] = family.open;
+      overrides[pair.closeIndex] = family.close;
+    }
+  }
+
+  for (var i = 0; i < n; i++) {
+    if (levels[i] != null) continue;
+    switch (strengths[i]) {
+      case _Strength.rtl:
+        levels[i] = 1;
+      case _Strength.ltr:
+      case _Strength.number:
+        levels[i] = 2;
+      case _Strength.neutral:
+        break;
+    }
+  }
+
+  int? resolvedLevel(int i) {
+    if (i < 0 || i >= n) return null;
+    switch (strengths[i]) {
+      case _Strength.rtl:
+        return 1;
+      case _Strength.ltr:
+        return 2;
+      case _Strength.number:
+        return 1;
+      case _Strength.neutral:
+        return levels[i];
+    }
+  }
+
+  var i = 0;
+  while (i < n) {
+    if (levels[i] != null) {
+      i++;
+      continue;
+    }
+    var j = i;
+    while (j < n && levels[j] == null) {
+      j++;
+    }
+    final previous = resolvedLevel(i - 1);
+    final next = resolvedLevel(j);
+    final direction = previous != null && previous == next ? previous : 1;
+    for (var k = i; k < j; k++) {
+      levels[k] = direction;
+    }
+    i = j;
+  }
+  for (var k = 0; k < n; k++) {
+    levels[k] ??= 1;
+  }
+
+  final runs = <({int level, int start, int end})>[];
+  var runStart = 0;
+  for (var k = 1; k <= n; k++) {
+    if (k == n || levels[k] != levels[runStart]) {
+      runs.add((level: levels[runStart]!, start: runStart, end: k));
+      runStart = k;
+    }
+  }
+
+  final buffer = StringBuffer();
+  for (final run in runs.reversed) {
+    if (run.level == 1) {
+      for (var k = run.end - 1; k >= run.start; k--) {
+        final override = overrides[k];
+        final code = override ?? _mirror[codes[k]] ?? codes[k];
+        buffer.writeCharCode(code);
+        buffer.write(visual[k].marksText);
+      }
+    } else {
+      for (var k = run.start; k < run.end; k++) {
+        buffer.writeCharCode(overrides[k] ?? codes[k]);
+        buffer.write(visual[k].marksText);
+      }
+    }
+  }
+  return buffer.toString();
+}
+
+String _cleanupExtractedLine(String line) {
+  final cleaned = StringBuffer();
+  for (final rune in line.runes) {
+    if (rune < 0x20 || rune == 0xFEFF) continue;
+    if (rune >= 0xE000 && rune <= 0xF8FF) continue;
+    cleaned.writeCharCode(rune);
+  }
+  var value = cleaned.toString().replaceAll(RegExp(r'\s+'), ' ').trim();
+  if (value.isEmpty) return '';
+
+  final convertDigits = value.runes.any(_isRtlLetter);
+  if (convertDigits) {
+    final tokens = value.split(' ');
+    for (var i = 0; i < tokens.length; i++) {
+      tokens[i] = _convertDigitsInToken(tokens[i]);
+    }
+    value = tokens.join(' ');
+  }
+
+  value = value
+      .replaceAll(RegExp(r'\(\s+'), '(')
+      .replaceAll(RegExp(r'\s+\)'), ')')
+      .replaceAll(RegExp(r'\[\s+'), '[')
+      .replaceAll(RegExp(r'\s+\]'), ']')
+      .replaceAll(RegExp(r'\s+(?=[\.\u060C\u061B:\u061F!])'), '')
+      .replaceAllMapped(
+        RegExp(r'([\.!\?\u061F:\u061B])\s+([\u06F0-\u06F9]+)(?=\s|$)'),
+        (m) => '${m[1]}${m[2]}',
+      );
+  return value.trim();
+}
+
+String _convertDigitsInToken(String token) {
+  for (final rune in token.runes) {
+    if ((rune >= 0x41 && rune <= 0x5A) || (rune >= 0x61 && rune <= 0x7A)) {
+      return token;
+    }
+  }
+  final buffer = StringBuffer();
+  for (final rune in token.runes) {
+    if (rune >= 0x30 && rune <= 0x39) {
+      buffer.writeCharCode(0x06F0 + rune - 0x30);
+    } else {
+      buffer.writeCharCode(rune);
+    }
+  }
+  return buffer.toString();
 }
