@@ -13,6 +13,7 @@ import '../../core/contracts/speech_engine.dart';
 import '../../core/contracts/summary_provider.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/utils/persian_text.dart';
+import '../highlight/highlight_card_sheet.dart';
 import '../summary/summary_sheet.dart';
 import 'reading_ruler.dart';
 import 'reflow_view.dart';
@@ -36,6 +37,7 @@ class ReaderScreen extends ConsumerStatefulWidget {
 enum _ReaderMenuAction {
   toc,
   jump,
+  highlight,
   ruler,
   invert,
   contrast,
@@ -522,6 +524,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       case _ReaderMenuAction.jump:
         await _askJump();
         return;
+      case _ReaderMenuAction.highlight:
+        final text = await _ensurePageText(_page);
+        if (!mounted) return;
+        await showHighlightCardSheet(
+          context: context,
+          initialText: text,
+          documentTitle: widget.title,
+          pageNumber: _page,
+        );
+        return;
       case _ReaderMenuAction.ruler:
         await controller.toggleRuler();
         return;
@@ -628,6 +640,13 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                       child: ListTile(
                         leading: const Icon(Icons.pin_rounded),
                         title: Text(strings['reader_jump']),
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: _ReaderMenuAction.highlight,
+                      child: ListTile(
+                        leading: const Icon(Icons.format_quote_rounded),
+                        title: Text(strings['highlight_create']),
                       ),
                     ),
                     CheckedPopupMenuItem(
@@ -844,6 +863,27 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       params: PdfViewerParams(
         backgroundColor: palette.background,
         layoutStrategy: const SequentialPagesLayout(margin: 10),
+        customizeContextMenuItems: (params, items) {
+          if (!params.textSelectionDelegate.hasSelectedText) return;
+          items.insert(
+            0,
+            ContextMenuButtonItem(
+              label: context.strings['highlight_create'],
+              onPressed: () async {
+                final selected =
+                    await params.textSelectionDelegate.getSelectedText();
+                params.dismissContextMenu();
+                if (!mounted || selected.trim().isEmpty) return;
+                await showHighlightCardSheet(
+                  context: context,
+                  initialText: selected,
+                  documentTitle: widget.title,
+                  pageNumber: _page,
+                );
+              },
+            ),
+          );
+        },
         onViewerReady: (document, controller) {
           if (!mounted) return;
           final target = _page.clamp(1, _pageCount == 0 ? 1 : _pageCount);
@@ -907,6 +947,12 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             palette: palette,
             activeChunkStart: _speech.activeChunk?.start,
             topPadding: 18,
+            onCreateHighlight: (selected) => showHighlightCardSheet(
+              context: context,
+              initialText: selected,
+              documentTitle: widget.title,
+              pageNumber: _page,
+            ),
           ),
         ),
         if (extracting)
