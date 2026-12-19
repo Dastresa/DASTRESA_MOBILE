@@ -330,24 +330,42 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     );
   }
 
+  int? _parsePageNumber(String raw) {
+    final buffer = StringBuffer();
+    for (final rune in raw.runes) {
+      if (rune >= 0x30 && rune <= 0x39) {
+        buffer.writeCharCode(rune);
+      } else if (rune >= 0x06F0 && rune <= 0x06F9) {
+        buffer.writeCharCode(0x30 + (rune - 0x06F0));
+      } else if (rune >= 0x0660 && rune <= 0x0669) {
+        buffer.writeCharCode(0x30 + (rune - 0x0660));
+      }
+    }
+    return int.tryParse(buffer.toString());
+  }
+
   Future<void> _askJump() async {
     final strings = context.strings;
+    final fa = ref.read(settingsControllerProvider).language == AppLanguage.fa;
     final controller = TextEditingController(text: '$_page');
     final result = await showDialog<int>(
       context: context,
       builder: (context) => AlertDialog(
         title: Text(strings['reader_jump']),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          keyboardType: TextInputType.number,
-          decoration: InputDecoration(
-            labelText: strings['reader_jump_hint'],
-            helperText: '1 – $_pageCount',
-          ),
-          onSubmitted: (value) => Navigator.pop(
-            context,
-            int.tryParse(value.replaceAll(RegExp(r'[^0-9]'), '')),
+        content: SingleChildScrollView(
+          child: TextField(
+            controller: controller,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            textDirection: TextDirection.ltr,
+            decoration: InputDecoration(
+              labelText: strings['reader_jump_hint'],
+              helperText: fa
+                  ? '${toPersianDigits('1')} – ${toPersianDigits('$_pageCount')}'
+                  : '1 – $_pageCount',
+            ),
+            onSubmitted: (value) =>
+                Navigator.pop(context, _parsePageNumber(value)),
           ),
         ),
         actions: [
@@ -356,10 +374,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             child: Text(strings['cancel']),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(
-              context,
-              int.tryParse(controller.text.replaceAll(RegExp(r'[^0-9]'), '')),
-            ),
+            onPressed: () =>
+                Navigator.pop(context, _parsePageNumber(controller.text)),
             child: Text(strings['reader_go']),
           ),
         ],
