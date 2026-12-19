@@ -117,14 +117,44 @@ class _HighlightCardSheetState extends State<HighlightCardSheet> {
   bool _exporting = false;
   bool _flipBrackets = false;
 
+  String _fixBidiParens(String input) {
+    // Strip prior isolates so repeated calls never double-wrap.
+    var out = input.replaceAll('\u2066', '').replaceAll('\u2069', '');
+    // 1. Fix visually reversed parentheses around Latin phrases emitted by PDFium
+    //    e.g. `)Force(` or `) Force (` -> `(Force)`.
+    out = out.replaceAllMapped(
+      RegExp(r'\)\s*([A-Za-z][A-Za-z0-9\s.,:\-\/\x27"&]*[A-Za-z0-9.])\s*\('),
+      (m) => '(${m.group(1)!.trim()})',
+    );
+    // 2. Wrap parenthesized Latin phrases in Unicode Left-to-Right Isolate
+    //    (LRI \u2066 ... PDI \u2069) so parentheses and word order stay intact
+    //    inside RTL Persian paragraphs.
+    out = out.replaceAllMapped(
+      RegExp(r'\(([A-Za-z][A-Za-z0-9\s.,:\-\/\x27"&]*[A-Za-z0-9.])\)'),
+      (m) => '\u2066(${m.group(1)!.trim()})\u2069',
+    );
+    // 3. Also protect standalone Latin bracketed phrases `[Force]`.
+    out = out.replaceAllMapped(
+      RegExp(r'\[([A-Za-z][A-Za-z0-9\s.,:\-\/\x27"&]*[A-Za-z0-9.])\]'),
+      (m) => '\u2066[${m.group(1)!.trim()}]\u2069',
+    );
+    return out;
+  }
+
   String _cleanExtractedText(String input) {
     final normalized = input.replaceAll('\r\n', '\n').trim();
     if (normalized.isEmpty) return '';
     // Keep intentional paragraph breaks while collapsing PDF line-wrap breaks.
     final paragraphs = normalized
         .split(RegExp(r'\n{2,}'))
-        .map((p) => p.replaceAll(RegExp(r'\s*\n\s*'), ' ').replaceAll(RegExp(r' {2,}'), ' ').trim())
-        .where((p) => p.isNotEmpty);
+        .map(
+          (p) => p
+              .replaceAll(RegExp(r'\s*\n\s*'), ' ')
+              .replaceAll(RegExp(r' {2,}'), ' ')
+              .trim(),
+        )
+        .where((p) => p.isNotEmpty)
+        .map(_fixBidiParens);
     return paragraphs.join('\n\n');
   }
 
@@ -180,7 +210,7 @@ class _HighlightCardSheetState extends State<HighlightCardSheet> {
 
   Future<void> _shareImage() async {
     final strings = context.strings;
-    final quote = _applyBracketFix(_textController.text.trim());
+    final quote = _fixBidiParens(_applyBracketFix(_textController.text.trim()));
     if (quote.isEmpty) {
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
@@ -191,8 +221,8 @@ class _HighlightCardSheetState extends State<HighlightCardSheet> {
     setState(() => _exporting = true);
     try {
       await WidgetsBinding.instance.endOfFrame;
-      final boundary = _cardKey.currentContext?.findRenderObject()
-          as RenderRepaintBoundary?;
+      final boundary =
+          _cardKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
       if (boundary == null) {
         throw StateError('Quote card boundary is not mounted');
       }
@@ -243,7 +273,7 @@ class _HighlightCardSheetState extends State<HighlightCardSheet> {
     final strings = context.strings;
     final theme = Theme.of(context);
     final fa = Localizations.localeOf(context).languageCode != 'en';
-    final quote = _applyBracketFix(_textController.text.trim());
+    final quote = _fixBidiParens(_applyBracketFix(_textController.text.trim()));
     final palette = _TemplatePalette.of(_template);
 
     return SafeArea(
@@ -316,8 +346,10 @@ class _HighlightCardSheetState extends State<HighlightCardSheet> {
                       ),
                       ButtonSegment<HighlightRatio>(
                         value: HighlightRatio.story,
-                        icon: const Icon(Icons.stay_current_portrait_rounded,
-                            size: 18),
+                        icon: const Icon(
+                          Icons.stay_current_portrait_rounded,
+                          size: 18,
+                        ),
                         label: Text(strings['highlight_ratio_story']),
                       ),
                     ],
@@ -338,7 +370,10 @@ class _HighlightCardSheetState extends State<HighlightCardSheet> {
                         FilterChip(
                           label: Text(strings['highlight_fix_brackets']),
                           selected: _flipBrackets,
-                          avatar: const Icon(Icons.swap_horiz_rounded, size: 18),
+                          avatar: const Icon(
+                            Icons.swap_horiz_rounded,
+                            size: 18,
+                          ),
                           onSelected: (value) =>
                               setState(() => _flipBrackets = value),
                         ),
@@ -359,8 +394,7 @@ class _HighlightCardSheetState extends State<HighlightCardSheet> {
                                 ),
                               ),
                             ),
-                            onSelected: (_) =>
-                                setState(() => _template = tpl),
+                            onSelected: (_) => setState(() => _template = tpl),
                           ),
                           const SizedBox(width: 8),
                         ],
@@ -386,7 +420,9 @@ class _HighlightCardSheetState extends State<HighlightCardSheet> {
                           ? const SizedBox(
                               width: 20,
                               height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2.2),
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2.2,
+                              ),
                             )
                           : const Icon(Icons.share_rounded),
                       label: Text(
@@ -540,8 +576,9 @@ class _QuoteCardCanvas extends StatelessWidget {
                       ),
                       Text(
                         sourceTitle,
-                        textDirection:
-                            sourceRtl ? TextDirection.rtl : TextDirection.ltr,
+                        textDirection: sourceRtl
+                            ? TextDirection.rtl
+                            : TextDirection.ltr,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(

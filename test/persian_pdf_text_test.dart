@@ -1,0 +1,175 @@
+import 'dart:io';
+
+import 'package:cupertino_ui/cupertino_ui.dart'
+    show GlobalCupertinoLocalizations;
+import 'package:dastresa_mobile/app/theme/app_theme.dart';
+import 'package:dastresa_mobile/core/models/app_settings.dart';
+import 'package:dastresa_mobile/core/utils/persian_text.dart';
+import 'package:dastresa_mobile/features/highlight/highlight_card_sheet.dart';
+import 'package:flutter_localizations/flutter_localizations.dart'
+    show GlobalWidgetsLocalizations;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+({String text, List<GlyphBox> boxes}) _loadPage2Fixture() {
+  final lines = File('test/fixtures/page2_chars.tsv')
+      .readAsLinesSync()
+      .where((line) => line.isNotEmpty && !line.startsWith('#'))
+      .toList();
+  final codes = <int>[];
+  final boxes = <GlyphBox>[];
+  for (final line in lines) {
+    final parts = line.split('\t');
+    codes.add(int.parse(parts[0]));
+    boxes.add((
+      left: double.parse(parts[1]),
+      bottom: double.parse(parts[2]),
+      right: double.parse(parts[3]),
+      top: double.parse(parts[4]),
+    ));
+  }
+  return (text: String.fromCharCodes(codes), boxes: boxes);
+}
+
+Widget _localizedApp(Widget home) {
+  return MaterialApp(
+    locale: const Locale('fa'),
+    supportedLocales: const [Locale('fa'), Locale('en')],
+    localizationsDelegates: const [
+      GlobalMaterialLocalizations.delegate,
+      GlobalWidgetsLocalizations.delegate,
+      GlobalCupertinoLocalizations.delegate,
+    ],
+    theme: buildAppTheme(ReaderThemeId.light),
+    home: home,
+  );
+}
+
+void main() {
+  group('normalizeExtractedPdfText (real page 2 glyph geometry)', () {
+    late List<String> lines;
+
+    setUpAll(() {
+      final fixture = _loadPage2Fixture();
+      lines = normalizeExtractedPdfText(
+        fixture.text,
+        fixture.boxes,
+      ).split('\n');
+    });
+
+    test('keeps guillemets and Latin parentheticals like the PDF', () {
+      expect(
+        lines[1],
+        'نام عملیات نظامی آمریکا علیه ایران، «خشم حماسی» (Operation Epic Fury)، به سبب',
+      );
+      expect(
+        lines[4],
+        'جنگ و زور (Force) را می کاود. پرسش محوری او این است که جنگ، پس از آغاز، چه چیزی',
+      );
+    });
+
+    test('places superscript footnote marker and date parentheses', () {
+      expect(lines[2], contains('است.۱ سیمون وی، در'));
+      expect(
+        lines[13],
+        'بامداد ۲۸ فوریه ۲۰۲۶ (۹ اسفند ۱۴۰۴) حملات مشترک آمریکا و اسرائیل به',
+      );
+    });
+
+    test('leaves no reversed brackets or malformed phrases', () {
+      final result = lines.join('\n');
+      expect(result, isNot(contains(')Operation')));
+      expect(result, isNot(contains(') Fury')));
+      expect(result, isNot(contains(') Force')));
+      expect(result, isNot(contains('Operation Epic Fury)(')));
+      expect(result, isNot(contains('»خشم')));
+      expect(result, isNot(contains('»ایلیاد')));
+      expect(result, contains('«ابزار قدرت»'));
+      expect(result, contains('«قید قدرت»'));
+    });
+  });
+
+  group('repairExtractedPersianText fallback', () {
+    test('repairs reversed Latin and flipped Persian parentheses', () {
+      const raw =
+          'نام عملیات نظامی آمریکا علیه ایران، «خشم حماسی» ) Fury Epic Operation)، به سبب '
+          'اشارات صریح‌اش یادآور ایلیاد هومر است.1\r\n'
+          'سیمون وی، در مقالاتی چون «ایلیاد یا شعر زور» نسبت جنگ و زور )Force) را می‌کاود؛ '
+          'بامداد ۲۸ فوریه ۲۰۲۶ )۹ اسفند 1۴۰۴( حملات آغاز شد.';
+      final repaired = repairExtractedPersianText(raw);
+      expect(repaired, contains('«خشم حماسی» (Operation Epic Fury)،'));
+      expect(repaired, contains('«ایلیاد یا شعر زور»'));
+      expect(repaired, contains('(Force)'));
+      expect(repaired, contains('(۹ اسفند ۱۴۰۴)'));
+      expect(repaired, contains('است.۱'));
+      expect(repaired, isNot(contains(') Fury')));
+      expect(repaired, isNot(contains(')Force')));
+      expect(repaired, isNot(contains(')۹ اسفند')));
+    });
+
+    test('does not corrupt already-normalized multi-quote and paren text', () {
+      const normalized =
+          'مقالاتی چون «ایلیاد یا شعر زور»، «تأملاتی درباره‌ی جنگ» و '
+          '«تأملاتی درباره‌ی بربریت» (Epic) و (Fury) را می‌سنجد.\n'
+          'دست داده است» و تنها عاطفه‌ای که او را زنده نگه می‌دارد '
+          '«عشق به اربابش» است.';
+      final repaired = repairExtractedPersianText(normalized);
+      expect(
+        repaired,
+        'مقالاتی چون «ایلیاد یا شعر زور»، «تأملاتی درباره‌ی جنگ» و '
+        '«تأملاتی درباره‌ی بربریت» (Epic) و (Fury) را می‌سنجد.\n'
+        'دست داده است» و تنها عاطفه‌ای که او را زنده نگه می‌دارد '
+        '«عشق به اربابش» است.',
+      );
+    });
+
+    test('does not convert digits in non-RTL text', () {
+      const input =
+          'Levinas, Emmanuel. Totalité et infini. Essai sur l’extériorité. 1961.';
+      final repaired = repairExtractedPersianText(input);
+      expect(repaired, contains('1961'));
+      expect(repaired, isNot(contains('۱۹۶۱')));
+    });
+  });
+
+  group('HighlightCardSheet', () {
+    testWidgets('shows corrected parentheses in the quote card', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(430, 932);
+      addTearDown(tester.view.reset);
+
+      // Logical text produced by normalizeExtractedPdfText from the real page
+      // geometry; physical line breaks must collapse inside the card.
+      const normalizedQuote =
+          'نام عملیات نظامی آمریکا علیه ایران، «خشم حماسی» (Operation Epic Fury)، به سبب\n'
+          'اشارات صریح اش یادآور داستان ایلیاد هومر و تفسیر سیمون وی از آن است.۱ سیمون وی، در\n'
+          'مقالاتی چون «ایلیاد یا شعر زور»، «تأملاتی درباره ی جنگ» و «تأملاتی درباره ی بربریت»، نسبت\n'
+          'جنگ و زور (Force) را می کاود.';
+
+      await tester.pumpWidget(
+        _localizedApp(
+          const Scaffold(
+            body: HighlightCardSheet(
+              initialText: normalizedQuote,
+              documentTitle: 'خشم حماسی و زور',
+              pageNumber: 2,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(find.textContaining('(Operation Epic Fury)'), findsOneWidget);
+      expect(find.textContaining('(Force)'), findsOneWidget);
+      expect(find.textContaining('«خشم حماسی»'), findsOneWidget);
+      expect(find.textContaining(')Operation'), findsNothing);
+      expect(find.textContaining(') Fury'), findsNothing);
+      expect(find.textContaining(') Force'), findsNothing);
+      // Line wraps were collapsed to spaces.
+      expect(find.textContaining('به سبب اشارات'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}

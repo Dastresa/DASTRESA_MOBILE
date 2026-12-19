@@ -238,7 +238,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     try {
       final pageText = await document.pages[page - 1]
           .loadStructuredText(ensureLoaded: true);
-      final text = pageText.fullText.trim();
+      final text = _normalizePageText(pageText);
       if (!mounted) return text;
       setState(() {
         _pageTexts[page] = text;
@@ -870,8 +870,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             ContextMenuButtonItem(
               label: context.strings['highlight_create'],
               onPressed: () async {
-                final selected =
-                    await params.textSelectionDelegate.getSelectedText();
+                final ranges = await params.textSelectionDelegate
+                    .getSelectedTextRanges();
+                final selected = _normalizeSelectedRanges(ranges);
                 params.dismissContextMenu();
                 if (!mounted || selected.trim().isEmpty) return;
                 await showHighlightCardSheet(
@@ -1140,4 +1141,56 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       ),
     );
   }
+}
+
+String _normalizePageText(PdfPageText pageText) {
+  final text = pageText.fullText;
+  if (text.trim().isEmpty) return '';
+  return _normalizeTextSlice(text, pageText.charRects, 0, text.length);
+}
+
+String _normalizeSelectedRanges(List<PdfPageTextRange> ranges) {
+  final parts = <String>[];
+  for (final range in ranges) {
+    final pageText = range.pageText;
+    final fullText = pageText.fullText;
+    final start = range.start.clamp(0, fullText.length);
+    final end = range.end.clamp(start, fullText.length);
+    if (start == end) continue;
+    final normalized =
+        _normalizeTextSlice(fullText, pageText.charRects, start, end);
+    if (normalized.isNotEmpty) parts.add(normalized);
+  }
+  return parts.join('\n');
+}
+
+String _normalizeTextSlice(
+  String fullText,
+  List<PdfRect> charRects,
+  int start,
+  int end,
+) {
+  final slice = fullText.substring(start, end);
+  if (slice.trim().isEmpty) return '';
+  // Keep non-RTL documents byte-for-byte as extracted; the geometry pass is
+  // only needed to recover RTL visual order from PDF glyph positions. Use the
+  // whole page text for this check so a Latin-only selection (for example
+  // "(Force)") on a Persian page still gets visual-to-logical reconstruction.
+  if (!containsRtlScript(fullText)) return slice.trim();
+  if (charRects.length == fullText.length &&
+      start >= 0 &&
+      end <= charRects.length) {
+    final boxes = <GlyphBox>[
+      for (var i = start; i < end; i++)
+        (
+          left: charRects[i].left,
+          bottom: charRects[i].bottom,
+          right: charRects[i].right,
+          top: charRects[i].top,
+        ),
+    ];
+    final normalized = normalizeExtractedPdfText(slice, boxes).trim();
+    if (normalized.isNotEmpty) return normalized;
+  }
+  return repairExtractedPersianText(slice).trim();
 }
