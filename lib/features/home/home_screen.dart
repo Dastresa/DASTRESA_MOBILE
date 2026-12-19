@@ -165,9 +165,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(strings['home_add_contact']),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               TextField(
                 controller: nameController,
                 textInputAction: TextInputAction.next,
@@ -187,7 +188,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  if (pickedPhotoPath != null &&
+                  if (!kIsWeb &&
+                      pickedPhotoPath != null &&
                       File(pickedPhotoPath!).existsSync())
                     Padding(
                       padding: const EdgeInsetsDirectional.only(end: 12),
@@ -224,7 +226,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                 ],
               ),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -278,6 +281,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       title: strings['home_remove'],
       body: contact.name,
       action: strings['home_remove'],
+      destructive: true,
     );
     if (confirmed == true) {
       await ref
@@ -295,6 +299,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       title: strings['home_remove'],
       body: document.title,
       action: strings['home_remove'],
+      destructive: true,
     );
     if (confirmed == true) {
       await ref
@@ -310,23 +315,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required String title,
     required String body,
     required String action,
+    bool destructive = false,
   }) {
     return showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.strings['cancel']),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.strings['cancel']),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: destructive
+                  ? FilledButton.styleFrom(
+                      backgroundColor: scheme.error,
+                      foregroundColor: scheme.onError,
+                    )
+                  : null,
+              child: Text(action),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -449,8 +464,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  begin: Alignment.topRight,
-                  end: Alignment.bottomLeft,
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
                   colors: [
                     theme.colorScheme.primary.withValues(alpha: 0.14),
                     theme.colorScheme.surfaceContainerLow,
@@ -728,22 +743,27 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 onAction: _addContact,
               )
             else
-              SizedBox(
-                height: 172,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: settings.contacts.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (context, index) {
-                    final contact = settings.contacts[index];
-                    return _ContactCard(
-                      contact: contact,
-                      callLabel: strings['home_call'],
-                      removeLabel: strings['home_remove'],
-                      onCall: () => _callContact(contact),
-                      onLongPress: () => _removeContact(contact),
-                    );
-                  },
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var index = 0;
+                          index < settings.contacts.length;
+                          index++) ...[
+                        if (index > 0) const SizedBox(width: 12),
+                        _ContactCard(
+                          contact: settings.contacts[index],
+                          callLabel: strings['home_call'],
+                          removeLabel: strings['home_remove'],
+                          onCall: () => _callContact(settings.contacts[index]),
+                          onLongPress: () =>
+                              _removeContact(settings.contacts[index]),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             const SizedBox(height: 30),
