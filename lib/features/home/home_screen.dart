@@ -35,6 +35,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   bool _picking = false;
   StreamSubscription<List<SharedMediaFile>>? _shareSubscription;
 
@@ -46,6 +48,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _shareSubscription?.cancel();
     super.dispose();
   }
@@ -109,6 +112,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
     final name = path.split(Platform.pathSeparator).last;
+    _showMessage('${context.strings['home_file_opened']} $name');
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
@@ -261,6 +265,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         );
       }
       await ref.read(settingsControllerProvider.notifier).addContact(contact);
+      if (mounted) {
+        _showMessage('${context.strings['home_contact_added']} ${contact.name}');
+      }
     }
   }
 
@@ -275,6 +282,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       await ref
           .read(settingsControllerProvider.notifier)
           .removeContact(contact.id);
+      if (mounted) {
+        _showMessage('${strings['home_contact_removed']} ${contact.name}');
+      }
     }
   }
 
@@ -289,6 +299,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       await ref
           .read(settingsControllerProvider.notifier)
           .removeRecent(document.path);
+      if (mounted) {
+        _showMessage(strings['home_recent_removed']);
+      }
     }
   }
 
@@ -329,7 +342,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final settings = ref.watch(settingsControllerProvider);
     final fa = settings.language == AppLanguage.fa;
     final theme = Theme.of(context);
-    final recent = settings.recentDocuments;
+    final allRecent = settings.recentDocuments;
+    final query = _searchQuery.trim().toLowerCase();
+    final recent = query.isEmpty
+        ? allRecent
+        : allRecent
+            .where((doc) => doc.title.toLowerCase().contains(query))
+            .toList();
     final controller = ref.read(settingsControllerProvider.notifier);
 
     return Scaffold(
@@ -455,6 +474,31 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       label: Text(strings['home_open_pdf']),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Semantics(
+                    textField: true,
+                    label: strings['home_search_hint'],
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (value) =>
+                          setState(() => _searchQuery = value),
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        hintText: strings['home_search_hint'],
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _searchQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: strings['home_search_clear'],
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -500,9 +544,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       title: strings['reader_ruler'],
                       subtitle: settings.showReadingRuler
                           ? strings['home_reading_ruler_on']
-                          : strings['optional'],
+                          : strings['home_ruler_hint'],
                       active: settings.showReadingRuler,
-                      onTap: controller.toggleRuler,
+                      onTap: () async {
+                        await controller.toggleRuler();
+                        if (mounted) {
+                          _showMessage(
+                            !settings.showReadingRuler
+                                ? strings['home_reading_ruler_on']
+                                : strings['home_ruler_off'],
+                          );
+                        }
+                      },
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -510,9 +563,20 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     child: _HubActionCard(
                       icon: Icons.contrast_rounded,
                       title: strings['reader_high_contrast'],
-                      subtitle: strings['reader_contrast'],
+                      subtitle: settings.highContrastPdf
+                          ? strings['home_contrast_on']
+                          : strings['home_contrast_hint'],
                       active: settings.highContrastPdf,
-                      onTap: controller.toggleHighContrastPdf,
+                      onTap: () async {
+                        await controller.toggleHighContrastPdf();
+                        if (mounted) {
+                          _showMessage(
+                            !settings.highContrastPdf
+                                ? strings['home_contrast_on']
+                                : strings['home_contrast_off'],
+                          );
+                        }
+                      },
                     ),
                   ),
                 ],
@@ -524,40 +588,62 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.person_outline_rounded,
             ),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final profile in AccessibilityProfile.all)
-                  Semantics(
-                    button: true,
-                    selected: settings.profileId == profile.id,
-                    label: profile.label(fa),
-                    child: ChoiceChip(
-                      label: Text(profile.label(fa)),
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  for (final profile in AccessibilityProfile.all) ...[
+                    Semantics(
+                      button: true,
                       selected: settings.profileId == profile.id,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
+                      label: profile.label(fa),
+                      child: ChoiceChip(
+                        showCheckmark: false,
+                        label: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(profile.label(fa)),
+                            if (settings.profileId == profile.id) ...[
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 20,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ],
+                          ],
+                        ),
+                        selected: settings.profileId == profile.id,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        avatar: Icon(
+                          profile.id == 'lowVision'
+                              ? Icons.visibility_rounded
+                              : profile.id == 'elderly'
+                                  ? Icons.elderly_rounded
+                                  : profile.id == 'focus'
+                                      ? Icons.menu_book_rounded
+                                      : Icons.tune_rounded,
+                          size: 22,
+                        ),
+                        onSelected: (_) async {
+                          await ref
+                              .read(settingsControllerProvider.notifier)
+                              .applyProfile(profile.id);
+                          if (mounted) {
+                            _showMessage(
+                              '${strings['home_profile_changed']} ${profile.label(fa)}',
+                            );
+                          }
+                        },
                       ),
-                      avatar: Icon(
-                        profile.id == 'lowVision'
-                            ? Icons.visibility_rounded
-                            : profile.id == 'elderly'
-                                ? Icons.elderly_rounded
-                                : profile.id == 'focus'
-                                    ? Icons.menu_book_rounded
-                                    : Icons.tune_rounded,
-                        size: 22,
-                      ),
-                      onSelected: (_) async {
-                        await ref
-                            .read(settingsControllerProvider.notifier)
-                            .applyProfile(profile.id);
-                      },
                     ),
-                  ),
-              ],
+                    const SizedBox(width: 10),
+                  ],
+                ],
+              ),
             ),
             if (settings.showReadingRuler) ...[
               const SizedBox(height: 14),
@@ -575,7 +661,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             const SizedBox(height: 12),
             if (settings.contacts.isEmpty)
-              _EmptyCard(text: strings['home_no_contacts'])
+              _EmptyCard(
+                icon: Icons.person_add_alt_1_rounded,
+                text: strings['home_no_contacts'],
+                actionLabel: strings['home_add_contact'],
+                actionIcon: Icons.add_rounded,
+                onAction: _addContact,
+              )
             else
               SizedBox(
                 height: 172,
@@ -601,8 +693,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.history_rounded,
             ),
             const SizedBox(height: 12),
-            if (recent.isEmpty)
-              _EmptyCard(text: strings['home_no_recent'])
+            if (allRecent.isEmpty)
+              _EmptyCard(
+                icon: Icons.picture_as_pdf_rounded,
+                text: strings['home_no_recent'],
+                actionLabel: strings['home_open_first_pdf'],
+                actionIcon: Icons.folder_open_rounded,
+                onAction: _openPdf,
+              )
+            else if (recent.isEmpty)
+              _EmptyCard(
+                icon: Icons.search_off_rounded,
+                text: strings['home_search_empty'],
+                actionLabel: strings['home_search_clear'],
+                actionIcon: Icons.close_rounded,
+                onAction: () {
+                  _searchController.clear();
+                  setState(() => _searchQuery = '');
+                },
+              )
             else
               for (final document in recent)
                 Padding(
@@ -930,23 +1039,57 @@ class _RecentCard extends StatelessWidget {
 }
 
 class _EmptyCard extends StatelessWidget {
-  const _EmptyCard({required this.text});
+  const _EmptyCard({
+    required this.text,
+    this.icon,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
+  });
 
   final String text;
+  final IconData? icon;
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        border: Border.all(color: theme.colorScheme.outline),
       ),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodyMedium,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 26, color: theme.colorScheme.primary),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+                ),
+              ),
+            ],
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 14),
+            FilledButton.tonalIcon(
+              onPressed: onAction,
+              icon: Icon(actionIcon ?? Icons.add_rounded, size: 22),
+              label: Text(actionLabel!),
+            ),
+          ],
+        ],
       ),
     );
   }

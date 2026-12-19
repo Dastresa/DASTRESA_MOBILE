@@ -200,9 +200,9 @@ ThemeData buildAppTheme(ReaderThemeId themeId) {
       ),
       bodySmall: TextStyle(
         fontFamily: 'Vazirmatn',
-        fontSize: 14,
+        fontSize: 15,
         color: palette.mutedText,
-        height: 1.5,
+        height: 1.55,
       ),
     ),
     appBarTheme: AppBarTheme(
