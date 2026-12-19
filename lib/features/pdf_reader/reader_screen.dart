@@ -49,6 +49,7 @@ enum _ReaderMenuAction {
 class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final PdfViewerController _pdfController = PdfViewerController();
   final Map<int, String> _pageTexts = {};
+  final Map<int, PdfPageRawText> _rawPageTexts = {};
   final Set<int> _extracting = {};
 
   PdfDocument? _document;
@@ -108,6 +109,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         _page = widget.initialPage.clamp(1, _pageCount);
         _loading = false;
         _pageTexts.clear();
+        _rawPageTexts.clear();
         _extracting.clear();
       });
       if (previous != null && !identical(previous, document)) {
@@ -236,9 +238,16 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
     setState(() => _extracting.add(page));
     try {
-      final pageText = await document.pages[page - 1]
-          .loadStructuredText(ensureLoaded: true);
-      final text = _normalizePageText(pageText);
+      final raw = await _loadRawPageText(document, _rawPageTexts, page);
+      final String text;
+      if (raw != null && containsRtlScript(raw.fullText)) {
+        text = _normalizeRawPageText(raw);
+      } else {
+        // Keep pdfrx's flow analysis for non-RTL documents unchanged.
+        final pageText = await document.pages[page - 1]
+            .loadStructuredText(ensureLoaded: true);
+        text = pageText.fullText.trim();
+      }
       if (!mounted) return text;
       setState(() {
         _pageTexts[page] = text;
@@ -872,7 +881,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               onPressed: () async {
                 final ranges = await params.textSelectionDelegate
                     .getSelectedTextRanges();
-                final selected = _normalizeSelectedRanges(ranges);
+                final selected = await _normalizeSelectedRanges(
+                  ranges,
+                  _document,
+                  _rawPageTexts,
+                );
                 params.dismissContextMenu();
                 if (!mounted || selected.trim().isEmpty) return;
                 await showHighlightCardSheet(
@@ -1143,13 +1156,26 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 }
 
-String _normalizePageText(PdfPageText pageText) {
-  final text = pageText.fullText;
+String _normalizeRawPageText(PdfPageRawText raw) {
+  final text = raw.fullText;
   if (text.trim().isEmpty) return '';
-  return _normalizeTextSlice(text, pageText.charRects, 0, text.length);
+  return normalizeExtractedPdfText(text, _glyphBoxes(raw.charRects)).trim();
 }
 
-String _normalizeSelectedRanges(List<PdfPageTextRange> ranges) {
+List<GlyphBox> _glyphBoxes(List<PdfRect> rects) => [
+  for (final rect in rects) (
+    left: rect.left,
+    bottom: rect.bottom,
+    right: rect.right,
+    top: rect.top,
+  ),
+];
+
+Future<String> _normalizeSelectedRanges(
+  List<PdfPageTextRange> ranges,
+  PdfDocument? document,
+  Map<int, PdfPageRawText> rawCache,
+) async {
   final parts = <String>[];
   for (final range in ranges) {
     final pageText = range.pageText;
@@ -1157,11 +1183,42 @@ String _normalizeSelectedRanges(List<PdfPageTextRange> ranges) {
     final start = range.start.clamp(0, fullText.length);
     final end = range.end.clamp(start, fullText.length);
     if (start == end) continue;
-    final normalized =
-        _normalizeTextSlice(fullText, pageText.charRects, start, end);
+    PdfPageRawText? raw;
+    try {
+      raw = await _loadRawPageText(document, rawCache, range.pageNumber);
+    } catch (_) {
+      raw = null;
+    }
+    final normalized = raw != null && containsRtlScript(raw.fullText)
+        ? normalizeExtractedPdfRange(
+            rawText: raw.fullText,
+            rawBoxes: _glyphBoxes(raw.charRects),
+            formattedText: fullText,
+            start: start,
+            end: end,
+          )
+        : _normalizeTextSlice(fullText, pageText.charRects, start, end);
     if (normalized.isNotEmpty) parts.add(normalized);
   }
   return parts.join('\n');
+}
+
+Future<PdfPageRawText?> _loadRawPageText(
+  PdfDocument? document,
+  Map<int, PdfPageRawText> rawCache,
+  int pageNumber,
+) async {
+  final cached = rawCache[pageNumber];
+  if (cached != null) return cached;
+  if (document == null ||
+      pageNumber < 1 ||
+      pageNumber > document.pages.length) {
+    return null;
+  }
+  final page = await document.pages[pageNumber - 1].ensureLoaded();
+  final raw = await page.loadText();
+  if (raw != null) rawCache[pageNumber] = raw;
+  return raw;
 }
 
 String _normalizeTextSlice(

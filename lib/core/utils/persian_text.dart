@@ -185,6 +185,92 @@ String normalizeExtractedPdfText(String text, List<GlyphBox> boxes) {
   return output.join('\n');
 }
 
+/// Maps indices of pdfrx's formatted page text back onto raw PDFium text and
+/// normalizes the selected range from the raw glyph geometry.
+///
+/// pdfrx's formatter rewrites space rectangles (and occasionally line feeds)
+/// before exposing selection ranges. Those synthesized space boxes can put
+/// Persian/Latin words out of order when re-normalized. Raw text keeps the
+/// original glyph boxes and character order, so the formatted range is mapped
+/// back to raw indices before running [normalizeExtractedPdfText].
+String normalizeExtractedPdfRange({
+  required String rawText,
+  required List<GlyphBox> rawBoxes,
+  required String formattedText,
+  required int start,
+  required int end,
+}) {
+  if (formattedText.isEmpty) return '';
+  final safeStart = start.clamp(0, formattedText.length);
+  final safeEnd = end.clamp(safeStart, formattedText.length);
+  final formattedSlice = formattedText.substring(safeStart, safeEnd);
+  if (formattedSlice.trim().isEmpty) return '';
+  if (!containsRtlScript(rawText) || rawBoxes.length != rawText.length) {
+    return repairExtractedPersianText(formattedSlice).trim();
+  }
+  final mapping = _mapFormattedTextToRaw(rawText, formattedText);
+  if (mapping == null) {
+    return repairExtractedPersianText(formattedSlice).trim();
+  }
+  int? rawStart;
+  int? rawEnd;
+  for (var i = safeStart; i < safeEnd; i++) {
+    final rawIndex = mapping[i];
+    if (rawIndex < 0) continue;
+    rawStart ??= rawIndex;
+    rawEnd = rawIndex;
+  }
+  if (rawStart == null || rawEnd == null) return '';
+  final rawEndExclusive = rawEnd + 1;
+  final sliceBoxes = <GlyphBox>[
+    for (var i = rawStart; i < rawEndExclusive; i++) rawBoxes[i],
+  ];
+  final normalized = normalizeExtractedPdfText(
+    rawText.substring(rawStart, rawEndExclusive),
+    sliceBoxes,
+  ).trim();
+  if (normalized.isNotEmpty) return normalized;
+  return repairExtractedPersianText(formattedSlice).trim();
+}
+
+/// Maps each UTF-16 index of [formattedText] to its source index in
+/// [rawText]. pdfrx formats text by writing raw runs and replacing whitespace
+/// runs with a single space, so formatted text is a subsequence of raw text
+/// with `\r` characters dropped.
+List<int>? _mapFormattedTextToRaw(String rawText, String formattedText) {
+  final mapping = List<int>.filled(formattedText.length, -1);
+  var rawIndex = 0;
+  var formattedIndex = 0;
+  while (formattedIndex < formattedText.length) {
+    final formattedCode = formattedText.codeUnitAt(formattedIndex);
+    while (rawIndex < rawText.length && rawText.codeUnitAt(rawIndex) == 0x0D) {
+      rawIndex++;
+    }
+    if (rawIndex >= rawText.length) return null;
+    final rawCode = rawText.codeUnitAt(rawIndex);
+    if (rawCode == formattedCode) {
+      mapping[formattedIndex] = rawIndex;
+      rawIndex++;
+      formattedIndex++;
+      continue;
+    }
+    if (formattedCode == 0x20 && _isSpace(rawCode)) {
+      mapping[formattedIndex] = rawIndex;
+      rawIndex++;
+      while (rawIndex < rawText.length &&
+          _isSpace(rawText.codeUnitAt(rawIndex))) {
+        rawIndex++;
+      }
+      formattedIndex++;
+      continue;
+    }
+    final next = rawText.indexOf(String.fromCharCode(formattedCode), rawIndex);
+    if (next < 0) return null;
+    rawIndex = next;
+  }
+  return mapping;
+}
+
 /// String-only fallback used when glyph geometry is unavailable.
 ///
 /// It repairs the most visible extraction artifacts: mirrored guillemets,
