@@ -14,6 +14,7 @@ Future<void> showSummarySheet(
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
+    constraints: const BoxConstraints(maxWidth: 640),
     builder: (_) => _SummarySheet(title: title, summarize: summarize),
   );
 }
