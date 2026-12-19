@@ -763,6 +763,66 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               color: palette.isDark ? Colors.black : Colors.black87,
             ),
           ),
+        if (!_chromeVisible && _pageCount > 1)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: 20,
+            child: SafeArea(
+              top: false,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  IconButton.filledTonal(
+                    onPressed:
+                        _page > 1 ? () => _jumpToPage(_page - 1) : null,
+                    tooltip: strings['reader_prev'],
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(52, 52),
+                      backgroundColor:
+                          palette.surface.withValues(alpha: 0.88),
+                      side: BorderSide(color: palette.divider, width: 1.2),
+                    ),
+                    icon: const Icon(Icons.navigate_before_rounded, size: 30),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surface.withValues(alpha: 0.88),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: palette.divider, width: 1.2),
+                    ),
+                    child: Text(
+                      settings.language == AppLanguage.fa
+                          ? '${toPersianDigits('$_page')} / ${toPersianDigits('$_pageCount')}'
+                          : '$_page / $_pageCount',
+                      style: TextStyle(
+                        color: palette.text,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  IconButton.filledTonal(
+                    onPressed: _page < _pageCount
+                        ? () => _jumpToPage(_page + 1)
+                        : null,
+                    tooltip: strings['reader_next'],
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(52, 52),
+                      backgroundColor:
+                          palette.surface.withValues(alpha: 0.88),
+                      side: BorderSide(color: palette.divider, width: 1.2),
+                    ),
+                    icon: const Icon(Icons.navigate_next_rounded, size: 30),
+                  ),
+                ],
+              ),
+            ),
+          ),
       ],
     );
   }
