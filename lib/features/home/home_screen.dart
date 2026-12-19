@@ -13,6 +13,7 @@ import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
 import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/widgets/adaptive_content.dart';
 import '../../core/widgets/dastresa_logo.dart';
 import '../magnifier/magnifier_screen.dart';
 import '../pdf_reader/reader_screen.dart';
@@ -35,6 +36,8 @@ class HomeScreen extends ConsumerStatefulWidget {
 }
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
+  final TextEditingController _searchController = TextEditingController();
+  String _searchQuery = '';
   bool _picking = false;
   StreamSubscription<List<SharedMediaFile>>? _shareSubscription;
 
@@ -46,6 +49,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     _shareSubscription?.cancel();
     super.dispose();
   }
@@ -109,6 +113,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       return;
     }
     final name = path.split(Platform.pathSeparator).last;
+    _showMessage('${context.strings['home_file_opened']} $name');
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
@@ -160,9 +165,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
           title: Text(strings['home_add_contact']),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
               TextField(
                 controller: nameController,
                 textInputAction: TextInputAction.next,
@@ -182,7 +188,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               const SizedBox(height: 14),
               Row(
                 children: [
-                  if (pickedPhotoPath != null &&
+                  if (!kIsWeb &&
+                      pickedPhotoPath != null &&
                       File(pickedPhotoPath!).existsSync())
                     Padding(
                       padding: const EdgeInsetsDirectional.only(end: 12),
@@ -219,7 +226,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ),
                 ],
               ),
-            ],
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -261,6 +269,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         );
       }
       await ref.read(settingsControllerProvider.notifier).addContact(contact);
+      if (mounted) {
+        _showMessage('${context.strings['home_contact_added']} ${contact.name}');
+      }
     }
   }
 
@@ -270,11 +281,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       title: strings['home_remove'],
       body: contact.name,
       action: strings['home_remove'],
+      destructive: true,
     );
     if (confirmed == true) {
       await ref
           .read(settingsControllerProvider.notifier)
           .removeContact(contact.id);
+      if (mounted) {
+        _showMessage('${strings['home_contact_removed']} ${contact.name}');
+      }
     }
   }
 
@@ -284,11 +299,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       title: strings['home_remove'],
       body: document.title,
       action: strings['home_remove'],
+      destructive: true,
     );
     if (confirmed == true) {
       await ref
           .read(settingsControllerProvider.notifier)
           .removeRecent(document.path);
+      if (mounted) {
+        _showMessage(strings['home_recent_removed']);
+      }
     }
   }
 
@@ -296,23 +315,33 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     required String title,
     required String body,
     required String action,
+    bool destructive = false,
   }) {
     return showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: Text(title),
-        content: Text(body),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: Text(context.strings['cancel']),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: Text(action),
-          ),
-        ],
-      ),
+      builder: (context) {
+        final scheme = Theme.of(context).colorScheme;
+        return AlertDialog(
+          title: Text(title),
+          content: Text(body),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: Text(context.strings['cancel']),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              style: destructive
+                  ? FilledButton.styleFrom(
+                      backgroundColor: scheme.error,
+                      foregroundColor: scheme.onError,
+                    )
+                  : null,
+              child: Text(action),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -329,8 +358,103 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final settings = ref.watch(settingsControllerProvider);
     final fa = settings.language == AppLanguage.fa;
     final theme = Theme.of(context);
-    final recent = settings.recentDocuments;
+    final allRecent = settings.recentDocuments;
+    final query = _searchQuery.trim().toLowerCase();
+    final recent = query.isEmpty
+        ? allRecent
+        : allRecent
+            .where((doc) => doc.title.toLowerCase().contains(query))
+            .toList();
     final controller = ref.read(settingsControllerProvider.notifier);
+    final profileBadge = Container(
+      constraints: const BoxConstraints(maxWidth: 220),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.secondary.withValues(alpha: 0.15),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(
+          color: theme.colorScheme.secondary.withValues(alpha: 0.6),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.shield_outlined,
+            size: 16,
+            color: theme.colorScheme.secondary,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              AccessibilityProfile.byId(settings.profileId).label(fa),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: theme.colorScheme.secondary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+    final actions = <Widget>[
+      _HubActionCard(
+        icon: Icons.zoom_in_rounded,
+        title: strings['home_magnifier'],
+        subtitle: strings['home_magnifier_hint'],
+        onTap: widget.onOpenMagnifier ??
+            () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => const MagnifierScreen(),
+                  ),
+                ),
+      ),
+      _HubActionCard(
+        icon: Icons.tune_rounded,
+        title: strings['home_settings'],
+        subtitle: strings['home_settings_hint'],
+        onTap: widget.onOpenSettings ??
+            () => openSettingsScreen(context, ref),
+      ),
+      _HubActionCard(
+        icon: Icons.linear_scale_rounded,
+        title: strings['reader_ruler'],
+        subtitle: settings.showReadingRuler
+            ? strings['home_reading_ruler_on']
+            : strings['home_ruler_hint'],
+        active: settings.showReadingRuler,
+        onTap: () async {
+          await controller.toggleRuler();
+          if (mounted) {
+            _showMessage(
+              !settings.showReadingRuler
+                  ? strings['home_reading_ruler_on']
+                  : strings['home_ruler_off'],
+            );
+          }
+        },
+      ),
+      _HubActionCard(
+        icon: Icons.contrast_rounded,
+        title: strings['reader_high_contrast'],
+        subtitle: settings.highContrastPdf
+            ? strings['home_contrast_on']
+            : strings['home_contrast_hint'],
+        active: settings.highContrastPdf,
+        onTap: () async {
+          await controller.toggleHighContrastPdf();
+          if (mounted) {
+            _showMessage(
+              !settings.highContrastPdf
+                  ? strings['home_contrast_on']
+                  : strings['home_contrast_off'],
+            );
+          }
+        },
+      ),
+    ];
 
     return Scaffold(
       body: SafeArea(
@@ -340,8 +464,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             Container(
               decoration: BoxDecoration(
                 gradient: LinearGradient(
-                  begin: Alignment.topRight,
-                  end: Alignment.bottomLeft,
+                  begin: AlignmentDirectional.topStart,
+                  end: AlignmentDirectional.bottomEnd,
                   colors: [
                     theme.colorScheme.primary.withValues(alpha: 0.14),
                     theme.colorScheme.surfaceContainerLow,
@@ -358,68 +482,55 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    children: [
-                      if (widget.onOpenMenu != null) ...[
-                        IconButton.filledTonal(
-                          tooltip: strings['reader_menu'],
-                          onPressed: widget.onOpenMenu,
-                          icon: const Icon(Icons.menu_rounded, size: 26),
-                        ),
-                        const SizedBox(width: 10),
-                      ],
-                      const DastresaLogo(size: 48),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              strings.appName,
-                              style: theme.textTheme.headlineSmall,
-                            ),
-                            Text(
-                              strings.tagline,
-                              style: theme.textTheme.bodySmall,
-                            ),
-                          ],
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: theme.colorScheme.secondary
-                              .withValues(alpha: 0.15),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: theme.colorScheme.secondary
-                                .withValues(alpha: 0.6),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.shield_outlined,
-                              size: 16,
-                              color: theme.colorScheme.secondary,
-                            ),
-                            const SizedBox(width: 6),
-                            Text(
-                              AccessibilityProfile.byId(settings.profileId)
-                                  .label(fa),
-                              style: theme.textTheme.labelMedium?.copyWith(
-                                color: theme.colorScheme.secondary,
-                                fontWeight: FontWeight.w700,
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final stackBadge = constraints.maxWidth < 340;
+                      return Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              if (widget.onOpenMenu != null) ...[
+                                IconButton.filledTonal(
+                                  tooltip: strings['reader_menu'],
+                                  onPressed: widget.onOpenMenu,
+                                  icon: const Icon(
+                                    Icons.menu_rounded,
+                                    size: 26,
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              const DastresaLogo(size: 48),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      strings.appName,
+                                      style: theme.textTheme.headlineSmall,
+                                    ),
+                                    Text(
+                                      strings.tagline,
+                                      style: theme.textTheme.bodySmall,
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
+                              if (!stackBadge) ...[
+                                const SizedBox(width: 8),
+                                profileBadge,
+                              ],
+                            ],
+                          ),
+                          if (stackBadge) ...[
+                            const SizedBox(height: 12),
+                            profileBadge,
                           ],
-                        ),
-                      ),
-                    ],
+                        ],
+                      );
+                    },
                   ),
                   const SizedBox(height: 18),
                   Semantics(
@@ -455,68 +566,80 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       label: Text(strings['home_open_pdf']),
                     ),
                   ),
+                  const SizedBox(height: 12),
+                  Semantics(
+                    textField: true,
+                    label: strings['home_search_hint'],
+                    child: TextField(
+                      controller: _searchController,
+                      onChanged: (value) =>
+                          setState(() => _searchQuery = value),
+                      textInputAction: TextInputAction.search,
+                      decoration: InputDecoration(
+                        hintText: strings['home_search_hint'],
+                        prefixIcon: const Icon(Icons.search_rounded),
+                        suffixIcon: _searchQuery.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: strings['home_search_clear'],
+                                onPressed: () {
+                                  _searchController.clear();
+                                  setState(() => _searchQuery = '');
+                                },
+                                icon: const Icon(Icons.close_rounded),
+                              ),
+                      ),
+                    ),
+                  ),
                 ],
               ),
             ),
             const SizedBox(height: 16),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _HubActionCard(
-                      icon: Icons.zoom_in_rounded,
-                      title: strings['home_magnifier'],
-                      subtitle: strings['home_magnifier_hint'],
-                      onTap: widget.onOpenMagnifier ??
-                          () => Navigator.of(context).push(
-                                MaterialPageRoute<void>(
-                                  builder: (_) => const MagnifierScreen(),
-                                ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final columns = constraints.maxWidth >= 760
+                    ? 4
+                    : constraints.maxWidth >= 320
+                        ? 2
+                        : 1;
+                if (columns == 1) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var i = 0; i < actions.length; i++) ...[
+                        if (i > 0) const SizedBox(height: 12),
+                        actions[i],
+                      ],
+                    ],
+                  );
+                }
+                return Column(
+                  children: [
+                    for (var start = 0;
+                        start < actions.length;
+                        start += columns) ...[
+                      if (start > 0) const SizedBox(height: 12),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var column = 0;
+                                column < columns;
+                                column++) ...[
+                              if (column > 0) const SizedBox(width: 12),
+                              Expanded(
+                                child: start + column < actions.length
+                                    ? actions[start + column]
+                                    : const SizedBox.shrink(),
                               ),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _HubActionCard(
-                      icon: Icons.tune_rounded,
-                      title: strings['home_settings'],
-                      subtitle: strings['home_settings_hint'],
-                      onTap: widget.onOpenSettings ??
-                          () => openSettingsScreen(context, ref),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
-            IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Expanded(
-                    child: _HubActionCard(
-                      icon: Icons.linear_scale_rounded,
-                      title: strings['reader_ruler'],
-                      subtitle: settings.showReadingRuler
-                          ? strings['home_reading_ruler_on']
-                          : strings['optional'],
-                      active: settings.showReadingRuler,
-                      onTap: controller.toggleRuler,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: _HubActionCard(
-                      icon: Icons.contrast_rounded,
-                      title: strings['reader_high_contrast'],
-                      subtitle: strings['reader_contrast'],
-                      active: settings.highContrastPdf,
-                      onTap: controller.toggleHighContrastPdf,
-                    ),
-                  ),
-                ],
-              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 30),
             _SectionTitle(
@@ -524,40 +647,77 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.person_outline_rounded,
             ),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                for (final profile in AccessibilityProfile.all)
-                  Semantics(
-                    button: true,
-                    selected: settings.profileId == profile.id,
-                    label: profile.label(fa),
-                    child: ChoiceChip(
-                      label: Text(profile.label(fa)),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final chips = <Widget>[
+                  for (final profile in AccessibilityProfile.all)
+                    Semantics(
+                      button: true,
                       selected: settings.profileId == profile.id,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 14,
-                        vertical: 12,
+                      label: profile.label(fa),
+                      child: ChoiceChip(
+                        showCheckmark: false,
+                        label: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(profile.label(fa)),
+                            if (settings.profileId == profile.id) ...[
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.check_circle_rounded,
+                                size: 20,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ],
+                          ],
+                        ),
+                        selected: settings.profileId == profile.id,
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        avatar: Icon(
+                          profile.id == 'lowVision'
+                              ? Icons.visibility_rounded
+                              : profile.id == 'elderly'
+                                  ? Icons.elderly_rounded
+                                  : profile.id == 'focus'
+                                      ? Icons.menu_book_rounded
+                                      : Icons.tune_rounded,
+                          size: 22,
+                        ),
+                        onSelected: (_) async {
+                          await ref
+                              .read(settingsControllerProvider.notifier)
+                              .applyProfile(profile.id);
+                          if (mounted) {
+                            _showMessage(
+                              '${strings['home_profile_changed']} ${profile.label(fa)}',
+                            );
+                          }
+                        },
                       ),
-                      avatar: Icon(
-                        profile.id == 'lowVision'
-                            ? Icons.visibility_rounded
-                            : profile.id == 'elderly'
-                                ? Icons.elderly_rounded
-                                : profile.id == 'focus'
-                                    ? Icons.menu_book_rounded
-                                    : Icons.tune_rounded,
-                        size: 22,
-                      ),
-                      onSelected: (_) async {
-                        await ref
-                            .read(settingsControllerProvider.notifier)
-                            .applyProfile(profile.id);
-                      },
                     ),
+                ];
+                if (constraints.maxWidth >= kCompactBreakpoint) {
+                  return Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: chips,
+                  );
+                }
+                return SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      for (var i = 0; i < chips.length; i++) ...[
+                        if (i > 0) const SizedBox(width: 10),
+                        chips[i],
+                      ],
+                    ],
                   ),
-              ],
+                );
+              },
             ),
             if (settings.showReadingRuler) ...[
               const SizedBox(height: 14),
@@ -575,24 +735,35 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             ),
             const SizedBox(height: 12),
             if (settings.contacts.isEmpty)
-              _EmptyCard(text: strings['home_no_contacts'])
+              _EmptyCard(
+                icon: Icons.person_add_alt_1_rounded,
+                text: strings['home_no_contacts'],
+                actionLabel: strings['home_add_contact'],
+                actionIcon: Icons.add_rounded,
+                onAction: _addContact,
+              )
             else
-              SizedBox(
-                height: 172,
-                child: ListView.separated(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: settings.contacts.length,
-                  separatorBuilder: (_, _) => const SizedBox(width: 12),
-                  itemBuilder: (context, index) {
-                    final contact = settings.contacts[index];
-                    return _ContactCard(
-                      contact: contact,
-                      callLabel: strings['home_call'],
-                      removeLabel: strings['home_remove'],
-                      onCall: () => _callContact(contact),
-                      onLongPress: () => _removeContact(contact),
-                    );
-                  },
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      for (var index = 0;
+                          index < settings.contacts.length;
+                          index++) ...[
+                        if (index > 0) const SizedBox(width: 12),
+                        _ContactCard(
+                          contact: settings.contacts[index],
+                          callLabel: strings['home_call'],
+                          removeLabel: strings['home_remove'],
+                          onCall: () => _callContact(settings.contacts[index]),
+                          onLongPress: () =>
+                              _removeContact(settings.contacts[index]),
+                        ),
+                      ],
+                    ],
+                  ),
                 ),
               ),
             const SizedBox(height: 30),
@@ -601,8 +772,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               icon: Icons.history_rounded,
             ),
             const SizedBox(height: 12),
-            if (recent.isEmpty)
-              _EmptyCard(text: strings['home_no_recent'])
+            if (allRecent.isEmpty)
+              _EmptyCard(
+                icon: Icons.picture_as_pdf_rounded,
+                text: strings['home_no_recent'],
+                actionLabel: strings['home_open_first_pdf'],
+                actionIcon: Icons.folder_open_rounded,
+                onAction: _openPdf,
+              )
+            else if (recent.isEmpty)
+              _EmptyCard(
+                icon: Icons.search_off_rounded,
+                text: strings['home_search_empty'],
+                actionLabel: strings['home_search_clear'],
+                actionIcon: Icons.close_rounded,
+                onAction: () {
+                  _searchController.clear();
+                  setState(() => _searchQuery = '');
+                },
+              )
             else
               for (final document in recent)
                 Padding(
@@ -737,7 +925,7 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
+    final heading = Row(
       children: [
         Icon(icon, size: 24, color: theme.colorScheme.primary),
         const SizedBox(width: 8),
@@ -747,13 +935,33 @@ class _SectionTitle extends StatelessWidget {
             child: Text(title, style: theme.textTheme.titleLarge),
           ),
         ),
-        if (actionLabel != null && onAction != null)
-          TextButton.icon(
-            onPressed: onAction,
-            icon: const Icon(Icons.add_rounded),
-            label: Text(actionLabel!),
-          ),
       ],
+    );
+    if (actionLabel == null || onAction == null) return heading;
+    final action = TextButton.icon(
+      onPressed: onAction,
+      icon: const Icon(Icons.add_rounded),
+      label: Text(actionLabel!),
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 420) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              heading,
+              const SizedBox(height: 4),
+              action,
+            ],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: heading),
+            action,
+          ],
+        );
+      },
     );
   }
 }
@@ -868,6 +1076,45 @@ class _RecentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final localizations = MaterialLocalizations.of(context);
+    final thumbnail = Container(
+      width: 52,
+      height: 62,
+      decoration: BoxDecoration(
+        color: theme.colorScheme.primary.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Icon(
+        Icons.menu_book_rounded,
+        color: theme.colorScheme.primary,
+      ),
+    );
+    final details = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          document.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleMedium,
+        ),
+        const SizedBox(height: 4),
+        Text(
+          '$lastReadLabel: $pageLabel ${document.lastPage} · '
+          '${localizations.formatShortDate(document.lastOpenedAt)}',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
+    );
+    final openButton = IconButton(
+      onPressed: onOpen,
+      tooltip: resumeLabel,
+      icon: const Icon(Icons.play_arrow_rounded, size: 28),
+    );
+    final removeButton = IconButton(
+      onPressed: onRemove,
+      tooltip: removeLabel,
+      icon: const Icon(Icons.delete_outline_rounded),
+    );
     return Semantics(
       button: true,
       label: document.title,
@@ -878,49 +1125,39 @@ class _RecentCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(22),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
-            child: Row(
-              children: [
-                Container(
-                  width: 52,
-                  height: 62,
-                  decoration: BoxDecoration(
-                    color: theme.colorScheme.primary.withValues(alpha: 0.12),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Icon(Icons.menu_book_rounded,
-                      color: theme.colorScheme.primary),
-                ),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final stacked = constraints.maxWidth < 300;
+                if (stacked) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Text(
-                        document.title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.titleMedium,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          thumbnail,
+                          const SizedBox(width: 14),
+                          Expanded(child: details),
+                        ],
                       ),
                       const SizedBox(height: 4),
-                      Text(
-                        '$lastReadLabel: $pageLabel ${document.lastPage} · '
-                        '${localizations.formatShortDate(document.lastOpenedAt)}',
-                        style: theme.textTheme.bodySmall,
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [openButton, removeButton],
                       ),
                     ],
-                  ),
-                ),
-                IconButton(
-                  onPressed: onOpen,
-                  tooltip: resumeLabel,
-                  icon: const Icon(Icons.play_arrow_rounded, size: 28),
-                ),
-                IconButton(
-                  onPressed: onRemove,
-                  tooltip: removeLabel,
-                  icon: const Icon(Icons.delete_outline_rounded),
-                ),
-              ],
+                  );
+                }
+                return Row(
+                  children: [
+                    thumbnail,
+                    const SizedBox(width: 14),
+                    Expanded(child: details),
+                    openButton,
+                    removeButton,
+                  ],
+                );
+              },
             ),
           ),
         ),
@@ -930,23 +1167,57 @@ class _RecentCard extends StatelessWidget {
 }
 
 class _EmptyCard extends StatelessWidget {
-  const _EmptyCard({required this.text});
+  const _EmptyCard({
+    required this.text,
+    this.icon,
+    this.actionLabel,
+    this.actionIcon,
+    this.onAction,
+  });
 
   final String text;
+  final IconData? icon;
+  final String? actionLabel;
+  final IconData? actionIcon;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Theme.of(context).cardColor,
+        color: theme.cardColor,
         borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: Theme.of(context).colorScheme.outline),
+        border: Border.all(color: theme.colorScheme.outline),
       ),
-      child: Text(
-        text,
-        style: Theme.of(context).textTheme.bodyMedium,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              if (icon != null) ...[
+                Icon(icon, size: 26, color: theme.colorScheme.primary),
+                const SizedBox(width: 12),
+              ],
+              Expanded(
+                child: Text(
+                  text,
+                  style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+                ),
+              ),
+            ],
+          ),
+          if (actionLabel != null && onAction != null) ...[
+            const SizedBox(height: 14),
+            FilledButton.tonalIcon(
+              onPressed: onAction,
+              icon: Icon(actionIcon ?? Icons.add_rounded, size: 22),
+              label: Text(actionLabel!),
+            ),
+          ],
+        ],
       ),
     );
   }

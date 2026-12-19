@@ -423,6 +423,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 640),
       builder: (context) => SafeArea(
         child: DraggableScrollableSheet(
           expand: false,
@@ -867,7 +868,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           border: Border(top: BorderSide(color: palette.divider)),
         ),
         padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
-        child: Column(
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 760),
+            child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Row(
@@ -1007,6 +1012,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
               ),
             ),
           ],
+        ),
+          ),
         ),
       ),
     );

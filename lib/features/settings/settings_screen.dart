@@ -11,6 +11,7 @@ import '../../core/models/app_secrets.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/platform/launcher_service.dart';
 import '../../core/settings/secure_config_store.dart';
+import '../../core/widgets/adaptive_content.dart';
 import 'pin_field.dart';
 
 /// Verifies the optional caregiver PIN before opening or switching to Settings.
@@ -368,7 +369,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ),
       body: _secrets == null
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : AdaptiveContent(
+              child: ListView(
               padding: const EdgeInsets.fromLTRB(20, 8, 20, 36),
               children: [
                 _Section(
@@ -553,40 +555,52 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                     ),
                     const SizedBox(height: 18),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton(
-                            onPressed:
-                                _savingTts || _testingTts ? null : _saveTts,
-                            child: _savingTts
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.4,
-                                    ),
-                                  )
-                                : Text(strings['save']),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: ElevatedButton(
-                            onPressed:
-                                _savingTts || _testingTts ? null : _testTts,
-                            child: _testingTts
-                                ? const SizedBox(
-                                    width: 20,
-                                    height: 20,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2.4,
-                                    ),
-                                  )
-                                : Text(strings['settings_test_tts']),
-                          ),
-                        ),
-                      ],
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final saveButton = OutlinedButton(
+                          onPressed:
+                              _savingTts || _testingTts ? null : _saveTts,
+                          child: _savingTts
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.4,
+                                  ),
+                                )
+                              : Text(strings['save']),
+                        );
+                        final testButton = ElevatedButton(
+                          onPressed:
+                              _savingTts || _testingTts ? null : _testTts,
+                          child: _testingTts
+                              ? const SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.4,
+                                  ),
+                                )
+                              : Text(strings['settings_test_tts']),
+                        );
+                        if (constraints.maxWidth < 420) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              saveButton,
+                              const SizedBox(height: 12),
+                              testButton,
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: saveButton),
+                            const SizedBox(width: 12),
+                            Expanded(child: testButton),
+                          ],
+                        );
+                      },
                     ),
                   ],
                 ),
@@ -742,6 +756,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   ],
                 ),
               ],
+              ),
             ),
     );
   }

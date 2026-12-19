@@ -4,6 +4,7 @@ import '../../app/localization/app_strings.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/utils/persian_text.dart';
+import '../../core/widgets/adaptive_content.dart';
 
 class TextParagraph {
   const TextParagraph({
@@ -140,47 +141,52 @@ class ReflowView extends StatelessWidget {
       lineHeight: settings.lineHeight,
     );
 
-    return ListView.builder(
-      padding: EdgeInsets.fromLTRB(
-        settings.readerMargin,
-        topPadding,
-        settings.readerMargin,
-        bottomPadding,
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: kReadingMaxWidth),
+        child: ListView.builder(
+          padding: EdgeInsets.fromLTRB(
+            settings.readerMargin,
+            topPadding,
+            settings.readerMargin,
+            bottomPadding,
+          ),
+          itemCount: paragraphs.length,
+          itemBuilder: (context, index) {
+            final paragraph = paragraphs[index];
+            final isActive = index == activeIndex;
+            final rtl = isMostlyRtl(paragraph.text);
+            return AnimatedContainer(
+              duration: const Duration(milliseconds: 220),
+              margin: EdgeInsets.only(bottom: settings.paragraphSpacing),
+              padding: EdgeInsets.symmetric(
+                horizontal: isActive ? 10 : 0,
+                vertical: isActive ? 6 : 0,
+              ),
+              decoration: BoxDecoration(
+                color: isActive
+                    ? palette.accent.withValues(alpha: 0.16)
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(12),
+                border: isActive
+                    ? Border(
+                        right: BorderSide(
+                          color: palette.accent,
+                          width: 5,
+                        ),
+                      )
+                    : null,
+              ),
+              child: Text(
+                paragraph.text,
+                textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+                textAlign: TextAlign.start,
+                style: bodyStyle,
+              ),
+            );
+          },
+        ),
       ),
-      itemCount: paragraphs.length,
-      itemBuilder: (context, index) {
-        final paragraph = paragraphs[index];
-        final isActive = index == activeIndex;
-        final rtl = isMostlyRtl(paragraph.text);
-        return AnimatedContainer(
-          duration: const Duration(milliseconds: 220),
-          margin: EdgeInsets.only(bottom: settings.paragraphSpacing),
-          padding: EdgeInsets.symmetric(
-            horizontal: isActive ? 10 : 0,
-            vertical: isActive ? 6 : 0,
-          ),
-          decoration: BoxDecoration(
-            color: isActive
-                ? palette.accent.withValues(alpha: 0.16)
-                : Colors.transparent,
-            borderRadius: BorderRadius.circular(12),
-            border: isActive
-                ? Border(
-                    right: BorderSide(
-                      color: palette.accent,
-                      width: 5,
-                    ),
-                  )
-                : null,
-          ),
-          child: Text(
-            paragraph.text,
-            textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
-            textAlign: TextAlign.start,
-            style: bodyStyle,
-          ),
-        );
-      },
     );
   }
 }

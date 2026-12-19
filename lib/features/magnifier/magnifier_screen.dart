@@ -384,53 +384,62 @@ class _MagnifierControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
+      width: double.infinity,
       color: const Color(0xFF0B0F14),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 14),
-      child: Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      child: Center(
+        heightFactor: 1,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 720),
+          child: Column(
             children: [
-              _ToggleButton(
-                icon: flashOn
-                    ? Icons.flashlight_on_rounded
-                    : Icons.flashlight_off_rounded,
-                label: labels['flash']!,
-                selected: flashOn,
-                onTap: onFlash,
+              Wrap(
+                alignment: WrapAlignment.spaceEvenly,
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  _ToggleButton(
+                    icon: flashOn
+                        ? Icons.flashlight_on_rounded
+                        : Icons.flashlight_off_rounded,
+                    label: labels['flash']!,
+                    selected: flashOn,
+                    onTap: onFlash,
+                  ),
+                  _ToggleButton(
+                    icon: Icons.invert_colors_rounded,
+                    label: labels['invert']!,
+                    selected: invert,
+                    onTap: onInvert,
+                  ),
+                  _ToggleButton(
+                    icon: Icons.contrast_rounded,
+                    label: labels['contrast']!,
+                    selected: highContrast,
+                    onTap: onHighContrast,
+                  ),
+                ],
               ),
-              _ToggleButton(
-                icon: Icons.invert_colors_rounded,
-                label: labels['invert']!,
-                selected: invert,
-                onTap: onInvert,
-              ),
-              _ToggleButton(
-                icon: Icons.contrast_rounded,
-                label: labels['contrast']!,
-                selected: highContrast,
-                onTap: onHighContrast,
+              Row(
+                children: [
+                  Icon(Icons.zoom_out_rounded,
+                      color: Colors.white70, size: 22),
+                  Expanded(
+                    child: Slider(
+                      value: zoom.clamp(minZoom, maxZoom),
+                      min: minZoom,
+                      max: maxZoom,
+                      onChanged: onZoomChanged,
+                      semanticFormatterCallback: (value) =>
+                          '${value.toStringAsFixed(1)}×',
+                    ),
+                  ),
+                  Icon(Icons.zoom_in_rounded, color: Colors.white70, size: 22),
+                ],
               ),
             ],
           ),
-          Row(
-            children: [
-              Icon(Icons.zoom_out_rounded,
-                  color: Colors.white70, size: 22),
-              Expanded(
-                child: Slider(
-                  value: zoom.clamp(minZoom, maxZoom),
-                  min: minZoom,
-                  max: maxZoom,
-                  onChanged: onZoomChanged,
-                  semanticFormatterCallback: (value) =>
-                      '${value.toStringAsFixed(1)}×',
-                ),
-              ),
-              Icon(Icons.zoom_in_rounded, color: Colors.white70, size: 22),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }

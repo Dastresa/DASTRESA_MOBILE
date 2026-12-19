@@ -5,16 +5,16 @@ import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
 import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/widgets/adaptive_content.dart';
 import '../../core/widgets/dastresa_logo.dart';
 import '../magnifier/magnifier_screen.dart';
 import '../settings/settings_screen.dart';
 import 'home_screen.dart';
 
-const double _tabletBreakpoint = 600;
-const double _extendedRailBreakpoint = 840;
-
-/// Adaptive Material 3 shell with NavigationDrawer (hamburger menu),
-/// NavigationBar on compact screens, and NavigationRail on tablets.
+/// Adaptive Material 3 shell:
+/// - Compact (`< 600`): bottom NavigationBar + modal NavigationDrawer.
+/// - Medium (`600 – 839`): persistent NavigationRail on the start edge.
+/// - Expanded (`>= 840`): persistent NavigationDrawer on the start edge.
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
@@ -39,27 +39,58 @@ class _AppShellState extends ConsumerState<AppShell> {
     setState(() => _index = next);
   }
 
-  Widget _buildBody(bool constrainWidth) {
+  Widget _buildBody({
+    required bool constrainWidth,
+    required bool showMenuButton,
+  }) {
     final Widget page = switch (_index) {
       1 => const MagnifierScreen(),
-      2 => SettingsScreen(onOpenMenu: _openDrawer),
+      2 => SettingsScreen(onOpenMenu: showMenuButton ? _openDrawer : null),
       _ => HomeScreen(
           onOpenMagnifier: () => _selectTab(1),
           onOpenSettings: () => _selectTab(2),
-          onOpenMenu: _openDrawer,
+          onOpenMenu: showMenuButton ? _openDrawer : null,
         ),
     };
 
     if (!constrainWidth || _index == 1) return page;
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 860),
-        child: page,
+    return AdaptiveContent(child: page);
+  }
+
+  Widget _buildRail(AppStrings strings) {
+    return NavigationRail(
+      selectedIndex: _index,
+      onDestinationSelected: _selectTab,
+      labelType: NavigationRailLabelType.all,
+      leading: const Padding(
+        padding: EdgeInsets.only(top: 8, bottom: 6),
+        child: DastresaLogo(size: 40),
       ),
+      destinations: [
+        NavigationRailDestination(
+          icon: const Icon(Icons.home_outlined),
+          selectedIcon: const Icon(Icons.home_rounded),
+          label: Text(strings['home_tab']),
+        ),
+        NavigationRailDestination(
+          icon: const Icon(Icons.zoom_in_outlined),
+          selectedIcon: const Icon(Icons.zoom_in_rounded),
+          label: Text(strings['magnifier_tab']),
+        ),
+        NavigationRailDestination(
+          icon: const Icon(Icons.settings_outlined),
+          selectedIcon: const Icon(Icons.settings_rounded),
+          label: Text(strings['settings']),
+        ),
+      ],
     );
   }
 
-  Widget _buildDrawer(AppStrings strings, AppSettings settings) {
+  Widget _buildDrawer(
+    AppStrings strings,
+    AppSettings settings, {
+    required bool persistent,
+  }) {
     final theme = Theme.of(context);
     final fa = settings.language == AppLanguage.fa;
     final controller = ref.read(settingsControllerProvider.notifier);
@@ -67,7 +98,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     return NavigationDrawer(
       selectedIndex: _index,
       onDestinationSelected: (index) {
-        Navigator.of(context).pop();
+        if (!persistent) Navigator.of(context).pop();
         _selectTab(index);
       },
       children: [
@@ -167,97 +198,83 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final useRail = constraints.maxWidth >= _tabletBreakpoint;
-        final extendedRail = constraints.maxWidth >= _extendedRailBreakpoint;
-        final body = _buildBody(useRail);
+        final width = constraints.maxWidth;
+        final isCompact = width < kCompactBreakpoint;
+        final isExpanded = width >= kExpandedBreakpoint;
 
-        if (useRail) {
-          return Scaffold(
-            key: _scaffoldKey,
-            drawer: _buildDrawer(strings, settings),
-            body: Row(
-              children: [
-                NavigationRail(
-                  selectedIndex: _index,
-                  onDestinationSelected: _selectTab,
-                  extended: extendedRail,
-                  minWidth: 80,
-                  minExtendedWidth: 210,
-                  labelType: extendedRail
-                      ? NavigationRailLabelType.none
-                      : NavigationRailLabelType.all,
-                  leading: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    child: Column(
-                      children: [
-                        IconButton(
-                          tooltip: strings['reader_menu'],
-                          onPressed: _openDrawer,
-                          icon: const Icon(Icons.menu_rounded, size: 28),
-                        ),
-                        const SizedBox(height: 8),
-                        const DastresaLogo(size: 44),
-                      ],
-                    ),
-                  ),
-                  destinations: [
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.home_outlined),
-                      selectedIcon: const Icon(Icons.home_rounded),
-                      label: Text(strings['home_tab']),
-                    ),
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.zoom_in_outlined),
-                      selectedIcon: const Icon(Icons.zoom_in_rounded),
-                      label: Text(strings['magnifier_tab']),
-                    ),
-                    NavigationRailDestination(
-                      icon: const Icon(Icons.settings_outlined),
-                      selectedIcon: const Icon(Icons.settings_rounded),
-                      label: Text(strings['settings']),
-                    ),
-                  ],
-                ),
-                VerticalDivider(width: 1, color: theme.dividerColor),
-                Expanded(child: body),
-              ],
-            ),
+        final page = _buildBody(
+          constrainWidth: !isCompact,
+          showMenuButton: isCompact,
+        );
+
+        final Widget body;
+        if (isExpanded) {
+          body = Row(
+            children: [
+              SafeArea(
+                child: _buildDrawer(strings, settings, persistent: true),
+              ),
+              VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: theme.dividerColor,
+              ),
+              Expanded(child: page),
+            ],
           );
+        } else if (!isCompact) {
+          body = Row(
+            children: [
+              SafeArea(child: _buildRail(strings)),
+              VerticalDivider(
+                width: 1,
+                thickness: 1,
+                color: theme.dividerColor,
+              ),
+              Expanded(child: page),
+            ],
+          );
+        } else {
+          body = page;
         }
 
         return Scaffold(
           key: _scaffoldKey,
-          drawer: _buildDrawer(strings, settings),
+          drawer: isCompact
+              ? _buildDrawer(strings, settings, persistent: false)
+              : null,
           body: body,
-          bottomNavigationBar: DecoratedBox(
-            decoration: BoxDecoration(
-              border: Border(
-                top: BorderSide(color: theme.dividerColor, width: 1),
-              ),
-            ),
-            child: NavigationBar(
-              selectedIndex: _index,
-              onDestinationSelected: _selectTab,
-              labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-              destinations: [
-                NavigationDestination(
-                  icon: const Icon(Icons.home_outlined),
-                  selectedIcon: const Icon(Icons.home_rounded),
-                  label: strings['home_tab'],
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.zoom_in_outlined),
-                  selectedIcon: const Icon(Icons.zoom_in_rounded),
-                  label: strings['magnifier_tab'],
-                ),
-                NavigationDestination(
-                  icon: const Icon(Icons.settings_outlined),
-                  selectedIcon: const Icon(Icons.settings_rounded),
-                  label: strings['settings'],
-                ),
-              ],
-            ),
-          ),
+          bottomNavigationBar: isCompact
+              ? DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border(
+                      top: BorderSide(color: theme.dividerColor, width: 1),
+                    ),
+                  ),
+                  child: NavigationBar(
+                    selectedIndex: _index,
+                    onDestinationSelected: _selectTab,
+                    labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+                    destinations: [
+                      NavigationDestination(
+                        icon: const Icon(Icons.home_outlined),
+                        selectedIcon: const Icon(Icons.home_rounded),
+                        label: strings['home_tab'],
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.zoom_in_outlined),
+                        selectedIcon: const Icon(Icons.zoom_in_rounded),
+                        label: strings['magnifier_tab'],
+                      ),
+                      NavigationDestination(
+                        icon: const Icon(Icons.settings_outlined),
+                        selectedIcon: const Icon(Icons.settings_rounded),
+                        label: strings['settings'],
+                      ),
+                    ],
+                  ),
+                )
+              : null,
         );
       },
     );
