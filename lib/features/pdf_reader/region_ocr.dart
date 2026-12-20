@@ -223,7 +223,7 @@ class _RegionOcrScreenState extends State<RegionOcrScreen> {
         ),
       );
       if (!mounted) return;
-      await _edit(text, rect);
+      await _edit(_cleanOcrOutput(text), rect);
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -247,19 +247,53 @@ class _RegionOcrScreenState extends State<RegionOcrScreen> {
     }
   }
 
+  /// Removes garbled edge lines caused by a crop rectangle slicing across the
+  /// top or bottom of a line (which Tesseract turns into chains of 1–2 char
+  /// fragments). Middle lines and short headings are left untouched.
+  String _cleanOcrOutput(String raw) {
+    final lines = raw
+        .replaceAll('\r\n', '\n')
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    while (lines.length > 1 && _isGarbledEdgeLine(lines.first)) {
+      lines.removeAt(0);
+    }
+    while (lines.length > 1 && _isGarbledEdgeLine(lines.last)) {
+      lines.removeLast();
+    }
+    return lines.join('\n').trim();
+  }
+
+  bool _isGarbledEdgeLine(String line) {
+    final words = line
+        .split(RegExp(r'\s+'))
+        .map((w) => w.replaceAll(RegExp(r'[^\p{L}\p{N}]', unicode: true), ''))
+        .where((w) => w.isNotEmpty)
+        .toList();
+    if (words.length < 6) return false;
+    final shortCount = words.where((w) => w.length <= 2).length;
+    final totalChars = words.fold<int>(0, (sum, w) => sum + w.length);
+    final avgLen = totalChars / words.length;
+    return (shortCount / words.length) >= 0.70 && avgLen <= 2.5;
+  }
+
   Future<void> _edit(String text, Rect rect) async {
     final controller = TextEditingController(text: text.trim());
     final saved = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(tr('ویرایش نقل‌قول', 'Edit quote')),
-        content: TextField(
-          controller: controller,
-          minLines: 4,
-          maxLines: 10,
-          textDirection: TextDirection.rtl,
-          decoration: InputDecoration(
-            hintText: tr('متن استخراج‌شده', 'Extracted text'),
+        content: SingleChildScrollView(
+          child: TextField(
+            controller: controller,
+            minLines: 4,
+            maxLines: 10,
+            textDirection: TextDirection.rtl,
+            decoration: InputDecoration(
+              hintText: tr('متن استخراج‌شده', 'Extracted text'),
+            ),
           ),
         ),
         actions: [
