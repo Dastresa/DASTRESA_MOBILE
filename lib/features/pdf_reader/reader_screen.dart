@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../app/localization/app_strings.dart';
+import '../../core/widgets/dastresa_loading.dart';
 import '../../app/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/contracts/speech_engine.dart';
@@ -933,16 +934,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     AppStrings strings,
   ) {
     if (_loading) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircularProgressIndicator(),
-            const SizedBox(height: 16),
-            Text(strings['reader_loading']),
-          ],
-        ),
-      );
+      return DastresaLoading(label: strings['reader_loading']);
     }
 
     if (_error != null) {

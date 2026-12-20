@@ -1,4 +1,4 @@
-﻿import 'dart:convert';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -11,6 +11,7 @@ import 'package:tesseract_ocr/tesseract_ocr.dart';
 import 'package:tesseract_ocr/ocr_engine_config.dart';
 
 import '../../core/models/app_settings.dart';
+import '../../core/widgets/dastresa_loading.dart';
 import '../highlight/highlight_card_sheet.dart';
 
 class RegionQuote {
@@ -382,7 +383,12 @@ class _RegionOcrScreenState extends State<RegionOcrScreen> {
                                 ),
                               )
                             : _preview == null
-                            ? const Center(child: CircularProgressIndicator())
+                            ? DastresaLoading(
+                                label: tr(
+                                  'در حال آماده‌سازی صفحه',
+                                  'Preparing page',
+                                ),
+                              )
                             : LayoutBuilder(
                                 builder: (context, constraints) {
                                   final size = constraints.biggest;
@@ -477,4 +483,3 @@ class _RegionOcrScreenState extends State<RegionOcrScreen> {
     );
   }
 }
-
