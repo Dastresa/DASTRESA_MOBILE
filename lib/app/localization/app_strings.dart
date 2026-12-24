@@ -272,6 +272,8 @@ const Map<String, String> _faStrings = {
   'tts_notification_channel': 'خوانش صوتی دسترسا',
   'tts_notification_title': 'دسترسا در حال خواندن',
   'home_tab': 'خانه',
+  'library_tab': 'کتابخانه',
+  'highlights_tab': 'گزیده‌ها',
   'magnifier_tab': 'ذره‌بین',
 };
 
@@ -523,5 +525,7 @@ const Map<String, String> _enStrings = {
   'tts_notification_channel': 'Dastresa Audio Reading',
   'tts_notification_title': 'Dastresa Reading',
   'home_tab': 'Home',
+  'library_tab': 'Library',
+  'highlights_tab': 'Highlights',
   'magnifier_tab': 'Magnifier',
 };

@@ -38,11 +38,13 @@ class HomeScreen extends ConsumerStatefulWidget {
     super.key,
     this.onOpenMagnifier,
     this.onOpenSettings,
+    this.onOpenHighlights,
     this.onOpenMenu,
   });
 
   final VoidCallback? onOpenMagnifier;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onOpenHighlights;
   final VoidCallback? onOpenMenu;
 
   @override
@@ -556,7 +558,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 ),
                 if (_highlights.isNotEmpty)
                   TextButton.icon(
-                    onPressed: _showAllHighlights,
+                    onPressed: widget.onOpenHighlights ?? _showAllHighlights,
                     iconAlignment: IconAlignment.end,
                     icon: const Icon(Icons.navigate_next_rounded, size: 22),
                     label: Text(strings['home_all_highlights']),
