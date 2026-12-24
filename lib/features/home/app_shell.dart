@@ -42,8 +42,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   void _openMagnifier() {
-    Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => const MagnifierScreen()));
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const MagnifierScreen()),
+    );
   }
 
   Widget _buildBody({
@@ -55,11 +56,11 @@ class _AppShellState extends ConsumerState<AppShell> {
       2 => HighlightsTab(onOpenMenu: showMenuButton ? _openDrawer : null),
       3 => SettingsScreen(onOpenMenu: showMenuButton ? _openDrawer : null),
       _ => HomeScreen(
-        onOpenMagnifier: _openMagnifier,
-        onOpenSettings: () => _selectTab(3),
-        onOpenHighlights: () => _selectTab(2),
-        onOpenMenu: showMenuButton ? _openDrawer : null,
-      ),
+          onOpenMagnifier: _openMagnifier,
+          onOpenSettings: () => _selectTab(3),
+          onOpenHighlights: () => _selectTab(2),
+          onOpenMenu: showMenuButton ? _openDrawer : null,
+        ),
     };
 
     if (!constrainWidth) return page;
