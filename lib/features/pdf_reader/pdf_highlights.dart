@@ -116,6 +116,34 @@ class PdfHighlightStore {
 
   static String storageKey(String documentId) => '$keyPrefix$documentId';
 
+  static Future<List<PdfHighlight>> loadAll() async {
+    final prefs = await SharedPreferences.getInstance();
+    final result = <PdfHighlight>[];
+    for (final key in prefs.getKeys()) {
+      if (!key.startsWith(keyPrefix)) continue;
+      final raw = prefs.getString(key);
+      if (raw == null || raw.isEmpty) continue;
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is! List) continue;
+        for (final entry in decoded) {
+          if (entry is! Map) continue;
+          try {
+            result.add(PdfHighlight.fromJson(entry.cast<String, dynamic>()));
+          } catch (_) {
+            // Skip corrupted highlight entries safely.
+          }
+        }
+      } catch (_) {}
+    }
+    result.sort((a, b) {
+      final at = a.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      final bt = b.createdAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+      return bt.compareTo(at);
+    });
+    return result;
+  }
+
   static Future<List<PdfHighlight>> loadForDocument(String documentId) async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.getString(storageKey(documentId));
