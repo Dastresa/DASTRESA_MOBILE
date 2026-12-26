@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../config/app_config.dart';
@@ -16,8 +18,33 @@ class SecureConfigStore {
   static const _summaryBaseUrlKey = 'summary.baseUrl';
   static const _summaryApiKey = 'summary.apiKey';
   static const _settingsPinHashKey = 'settings.pinHash';
+  static const _settingsPinSaltKey = 'settings.pinSalt';
+  static const int _pinHashRounds = 5000;
 
   final FlutterSecureStorage _storage;
+
+  String _generateSalt() {
+    final random = Random.secure();
+    final bytes = List<int>.generate(16, (_) => random.nextInt(256));
+    return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+  }
+
+  String _hashPinWithSalt(String pin, String salt) {
+    var digest = sha256Hex('$salt:$pin');
+    for (var i = 1; i < _pinHashRounds; i++) {
+      digest = sha256Hex('$salt:$digest:$i');
+    }
+    return digest;
+  }
+
+  bool _constantTimeEquals(String a, String b) {
+    if (a.length != b.length) return false;
+    var diff = 0;
+    for (var i = 0; i < a.length; i++) {
+      diff |= a.codeUnitAt(i) ^ b.codeUnitAt(i);
+    }
+    return diff == 0;
+  }
 
   Future<AppSecrets> load() async {
     final results = await Future.wait([
@@ -74,16 +101,35 @@ class SecureConfigStore {
 
   Future<void> setSettingsPin(String pin) async {
     if (pin.isEmpty) {
-      await _storage.delete(key: _settingsPinHashKey);
+      await Future.wait([
+        _storage.delete(key: _settingsPinHashKey),
+        _storage.delete(key: _settingsPinSaltKey),
+      ]);
     } else {
-      await _storage.write(key: _settingsPinHashKey, value: sha256Hex(pin));
+      final salt = _generateSalt();
+      final hash = _hashPinWithSalt(pin, salt);
+      await Future.wait([
+        _storage.write(key: _settingsPinSaltKey, value: salt),
+        _storage.write(key: _settingsPinHashKey, value: hash),
+      ]);
     }
   }
 
   Future<bool> verifySettingsPin(String pin) async {
     final stored = await _storage.read(key: _settingsPinHashKey);
     if (stored == null || stored.isEmpty) return true;
-    return stored == sha256Hex(pin);
+
+    final salt = await _storage.read(key: _settingsPinSaltKey);
+    if (salt == null || salt.isEmpty) {
+      // One-time transparent upgrade from legacy unsalted SHA-256 hash.
+      if (_constantTimeEquals(stored, sha256Hex(pin))) {
+        await setSettingsPin(pin);
+        return true;
+      }
+      return false;
+    }
+
+    return _constantTimeEquals(stored, _hashPinWithSalt(pin, salt));
   }
 
   Future<bool> hasSettingsPin() async {

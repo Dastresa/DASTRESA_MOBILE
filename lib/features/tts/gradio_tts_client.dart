@@ -49,10 +49,12 @@ class GradioTtsClient {
 
     final baseUrl = credentials.baseUrl.replaceAll(RegExp(r'/+$'), '');
     final uri = Uri.tryParse(baseUrl);
-    if (uri == null || !uri.hasScheme || uri.host.isEmpty) {
+    if (uri == null ||
+        uri.scheme.toLowerCase() != 'https' ||
+        uri.host.isEmpty) {
       throw const TtsException(
         TtsExceptionKind.notConfigured,
-        'TTS server URL is invalid',
+        'TTS server URL must use HTTPS',
       );
     }
 
@@ -115,7 +117,7 @@ class GradioTtsClient {
         options: Options(
           contentType: Headers.formUrlEncodedContentType,
           validateStatus: (status) => status != null && status < 500,
-          followRedirects: true,
+          followRedirects: false,
         ),
       );
 
@@ -268,6 +270,12 @@ class GradioTtsClient {
   }
 
   Future<String> _pollResult(String eventId) async {
+    if (!RegExp(r'^[A-Za-z0-9._-]+$').hasMatch(eventId)) {
+      throw const TtsException(
+        TtsExceptionKind.contract,
+        'Invalid synthesis event_id',
+      );
+    }
     final response = await _withSession(
       (dio) => dio.get<String>(
         '/gradio_api/call/synthesize/$eventId',
@@ -317,8 +325,20 @@ class GradioTtsClient {
       );
     }
 
-    return Uri.parse(_baseUrl!).resolve(audioUrl).toString();
+    final baseUri = Uri.parse(_baseUrl!);
+    final resolved = baseUri.resolve(audioUrl);
+    if (resolved.scheme.toLowerCase() != 'https' ||
+        resolved.host.toLowerCase() != baseUri.host.toLowerCase() ||
+        resolved.port != baseUri.port) {
+      throw const TtsException(
+        TtsExceptionKind.contract,
+        'Audio URL origin does not match configured TTS server',
+      );
+    }
+    return resolved.toString();
   }
+
+  static const int _maxAudioBytes = 50 * 1024 * 1024;
 
   Future<Uint8List> _downloadAudio(String url) async {
     final response = await _withSession(
@@ -327,6 +347,7 @@ class GradioTtsClient {
         options: Options(
           responseType: ResponseType.bytes,
           receiveTimeout: AppConfig.ttsRequestTimeout,
+          followRedirects: false,
           headers: const {'Accept': 'audio/wav, audio/*'},
         ),
       ),
@@ -338,6 +359,13 @@ class GradioTtsClient {
       throw TtsException(
         TtsExceptionKind.server,
         'Audio download failed with HTTP $status',
+      );
+    }
+
+    if (data.length > _maxAudioBytes) {
+      throw const TtsException(
+        TtsExceptionKind.contract,
+        'Downloaded audio exceeds size limit',
       );
     }
 
