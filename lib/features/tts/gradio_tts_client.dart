@@ -33,6 +33,15 @@ class GradioTtsClient {
   DateTime? _loginAt;
   Future<void>? _loginInFlight;
 
+  void clearSession() {
+    _dio = null;
+    _baseUrl = null;
+    _username = null;
+    _password = null;
+    _loginAt = null;
+    _loginInFlight = null;
+  }
+
   Future<bool> isConfigured() async {
     final credentials = await _secrets.loadTtsCredentials();
     return credentials.isConfigured;
@@ -41,6 +50,7 @@ class GradioTtsClient {
   Future<TtsCredentialsSnapshot> _configure() async {
     final credentials = await _secrets.loadTtsCredentials();
     if (!credentials.isConfigured) {
+      clearSession();
       throw const TtsException(
         TtsExceptionKind.notConfigured,
         'TTS server details are missing',
@@ -144,7 +154,7 @@ class GradioTtsClient {
         status != null && status >= 500
             ? TtsExceptionKind.server
             : TtsExceptionKind.network,
-        'Login request failed: ${error.message ?? error.type.name}',
+        'Login request failed (${error.type.name})',
       );
     }
   }
@@ -181,7 +191,7 @@ class GradioTtsClient {
         error.type == DioExceptionType.connectionError) {
       return TtsException(
         TtsExceptionKind.network,
-        'Network error: ${error.message ?? error.type.name}',
+        'Network error (${error.type.name})',
       );
     }
     if (status != null && status >= 500) {
@@ -192,7 +202,7 @@ class GradioTtsClient {
     }
     return TtsException(
       TtsExceptionKind.network,
-      error.message ?? 'Request failed',
+      'Request failed (${error.type.name})',
     );
   }
 
@@ -376,7 +386,50 @@ class GradioTtsClient {
         'Downloaded audio is empty',
       );
     }
+    if (!_isValidAudioBytes(bytes)) {
+      throw const TtsException(
+        TtsExceptionKind.contract,
+        'Downloaded payload is not a supported audio format',
+      );
+    }
     return bytes;
+  }
+
+  static bool _isValidAudioBytes(Uint8List bytes) {
+    if (bytes.length < 12) return false;
+    // WAV: "RIFF....WAVE"
+    if (bytes[0] == 0x52 &&
+        bytes[1] == 0x49 &&
+        bytes[2] == 0x46 &&
+        bytes[3] == 0x46 &&
+        bytes[8] == 0x57 &&
+        bytes[9] == 0x41 &&
+        bytes[10] == 0x56 &&
+        bytes[11] == 0x45) {
+      return true;
+    }
+    // OGG: "OggS"
+    if (bytes[0] == 0x4F &&
+        bytes[1] == 0x67 &&
+        bytes[2] == 0x67 &&
+        bytes[3] == 0x53) {
+      return true;
+    }
+    // FLAC: "fLaC"
+    if (bytes[0] == 0x66 &&
+        bytes[1] == 0x4C &&
+        bytes[2] == 0x61 &&
+        bytes[3] == 0x43) {
+      return true;
+    }
+    // MP3 ID3 tag or frame sync
+    if (bytes[0] == 0x49 && bytes[1] == 0x44 && bytes[2] == 0x33) {
+      return true;
+    }
+    if (bytes[0] == 0xFF && (bytes[1] & 0xE0) == 0xE0) {
+      return true;
+    }
+    return false;
   }
 
   /// Small end-to-end check used by Settings › Test voice.

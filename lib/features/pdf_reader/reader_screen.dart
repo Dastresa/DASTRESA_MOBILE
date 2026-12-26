@@ -62,6 +62,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final Set<int> _extracting = {};
 
   PdfDocument? _document;
+  late final SpeechEngine _speechEngine;
   StreamSubscription<SpeechState>? _speechSubscription;
   Timer? _saveTimer;
   Timer? _pageTextTimer;
@@ -371,10 +372,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _rebuildHighlightIndex();
   }
 
-  Future<void> _loadHighlights(
-    PdfDocument document,
-    String documentId,
-  ) async {
+  Future<void> _loadHighlights(PdfDocument document, String documentId) async {
     List<PdfHighlight> loaded;
     try {
       loaded = await PdfHighlightStore.loadForDocument(documentId);
@@ -589,9 +587,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (highlights != null) {
       for (final highlight in highlights) {
         final paint = Paint()
-          ..color = Color(highlight.color).withValues(
-            alpha: pdfHighlightPaintAlpha,
-          );
+          ..color = Color(highlight.color)
+              .withValues(alpha: pdfHighlightPaintAlpha);
         for (final rect in highlight.rects) {
           canvas.drawRect(denormalizePdfRect(pageRect, rect), paint);
         }
@@ -631,8 +628,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       (isStart: true, wordIndex: selection.a),
       (isStart: false, wordIndex: selection.b),
     ]) {
-      final word = parsed.words[
-          handle.wordIndex.clamp(0, parsed.words.length - 1)];
+      final word =
+          parsed.words[handle.wordIndex.clamp(0, parsed.words.length - 1)];
       final bounds = word.bounds;
       final x = ((bounds.left + bounds.right) / 2) * size.width;
       final y = bounds.bottom * size.height;
@@ -645,9 +642,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           height: 40,
           child: Semantics(
             button: true,
-            label: strings[isStart
-                ? 'pdf_highlight_handle_start'
-                : 'pdf_highlight_handle_end'],
+            label:
+                strings[isStart
+                    ? 'pdf_highlight_handle_start'
+                    : 'pdf_highlight_handle_end'],
             child: GestureDetector(
               behavior: HitTestBehavior.opaque,
               onPanStart: (_) {
@@ -656,8 +654,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                   _ocrDragBaseRect = null;
                   return;
                 }
-                final index =
-                    (isStart ? current.a : current.b).clamp(0, parsed.words.length - 1);
+                final index = (isStart ? current.a : current.b).clamp(
+                  0,
+                  parsed.words.length - 1,
+                );
                 _ocrDragBaseRect = parsed.words[index].bounds;
                 _ocrDragAccum = Offset.zero;
               },
@@ -783,9 +783,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _page = widget.initialPage < 1 ? 1 : widget.initialPage;
     _pdfController.addListener(_handleViewerPageChanged);
 
-    final engine = ref.read(speechEngineProvider);
-    _speech = engine.state;
-    _speechSubscription = engine.states.listen(_handleSpeechState);
+    _speechEngine = ref.read(speechEngineProvider);
+    _speech = _speechEngine.state;
+    _speechSubscription = _speechEngine.states.listen(_handleSpeechState);
 
     _openDocument();
   }
@@ -865,7 +865,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _speechSubscription?.cancel();
     _pdfController.removeListener(_handleViewerPageChanged);
     _document?.dispose();
-    ref.read(speechEngineProvider).stop();
+    _speechEngine.stop();
     super.dispose();
   }
 

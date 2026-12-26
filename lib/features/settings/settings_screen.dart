@@ -10,6 +10,7 @@ import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_secrets.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/platform/launcher_service.dart';
+import '../../core/platform/screen_security_service.dart';
 import '../../core/settings/secure_config_store.dart';
 import '../../core/widgets/adaptive_content.dart';
 import 'pin_field.dart';
@@ -53,7 +54,14 @@ class _PinGateDialogState extends State<_PinGateDialog> {
   bool _checking = false;
 
   @override
+  void initState() {
+    super.initState();
+    ScreenSecurityService.acquire();
+  }
+
+  @override
   void dispose() {
+    ScreenSecurityService.release();
     _controller.dispose();
     super.dispose();
   }
@@ -169,6 +177,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   AppSecrets? _secrets;
   bool _showPassword = false;
+  bool _showSummaryKey = false;
   bool _savingTts = false;
   bool _testingTts = false;
   bool _savingSummary = false;
@@ -179,6 +188,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    ScreenSecurityService.acquire();
     _load();
   }
 
@@ -204,12 +214,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   @override
   void dispose() {
+    ScreenSecurityService.release();
     _baseUrlController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
     _summaryUrlController.dispose();
     _summaryKeyController.dispose();
     super.dispose();
+  }
+
+  bool _isValidHttpsUrl(String raw) {
+    final uri = Uri.tryParse(raw.trim());
+    return uri != null &&
+        uri.scheme.toLowerCase() == 'https' &&
+        uri.host.isNotEmpty;
   }
 
   void _showMessage(String message) {
@@ -226,6 +244,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final password = _passwordController.text;
     if (baseUrl.isEmpty || username.isEmpty || password.isEmpty) {
       _showMessage(strings['settings_tts_missing']);
+      return;
+    }
+    if (!_isValidHttpsUrl(baseUrl)) {
+      _showMessage(
+        Localizations.localeOf(context).languageCode == 'en'
+            ? 'Server URL must start with https://'
+            : 'نشانی سرور باید با https:// شروع شود.',
+      );
       return;
     }
     setState(() => _savingTts = true);
@@ -254,6 +280,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _showMessage(strings['settings_tts_missing']);
       return;
     }
+    if (!_isValidHttpsUrl(baseUrl)) {
+      _showMessage(
+        Localizations.localeOf(context).languageCode == 'en'
+            ? 'Server URL must start with https://'
+            : 'نشانی سرور باید با https:// شروع شود.',
+      );
+      return;
+    }
     setState(() => _testingTts = true);
     try {
       await ref
@@ -276,13 +310,27 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   Future<void> _saveSummary() async {
     final strings = context.strings;
+    final summaryUrl = _summaryUrlController.text.trim();
+    final apiKey = _summaryKeyController.text.trim();
+    if (summaryUrl.isNotEmpty && !_isValidHttpsUrl(summaryUrl)) {
+      _showMessage(
+        Localizations.localeOf(context).languageCode == 'en'
+            ? 'Summary URL must start with https://'
+            : 'نشانی سرویس خلاصه باید با https:// شروع شود.',
+      );
+      return;
+    }
+    if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(apiKey)) {
+      _showMessage(strings['error']);
+      return;
+    }
     setState(() => _savingSummary = true);
     try {
       await ref
           .read(secureConfigStoreProvider)
           .saveSummaryConfig(
-            baseUrl: _summaryUrlController.text.trim(),
-            apiKey: _summaryKeyController.text.trim(),
+            baseUrl: summaryUrl,
+            apiKey: apiKey,
           );
       _showMessage(strings['saved']);
     } finally {
@@ -559,6 +607,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       TextField(
                         controller: _baseUrlController,
                         keyboardType: TextInputType.url,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
                         textDirection: TextDirection.ltr,
                         decoration: InputDecoration(
                           labelText: strings['settings_base_url'],
@@ -568,6 +619,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       const SizedBox(height: 14),
                       TextField(
                         controller: _usernameController,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
                         textDirection: TextDirection.ltr,
                         decoration: InputDecoration(
                           labelText: strings['settings_username'],
@@ -577,6 +631,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       TextField(
                         controller: _passwordController,
                         obscureText: !_showPassword,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
                         textDirection: TextDirection.ltr,
                         decoration: InputDecoration(
                           labelText: strings['settings_password'],
@@ -658,6 +715,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       TextField(
                         controller: _summaryUrlController,
                         keyboardType: TextInputType.url,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
                         textDirection: TextDirection.ltr,
                         decoration: InputDecoration(
                           labelText: strings['settings_summary_url'],
@@ -667,9 +727,26 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       const SizedBox(height: 14),
                       TextField(
                         controller: _summaryKeyController,
+                        obscureText: !_showSummaryKey,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
                         textDirection: TextDirection.ltr,
                         decoration: InputDecoration(
                           labelText: strings['settings_summary_key'],
+                          suffixIcon: IconButton(
+                            onPressed: () => setState(
+                              () => _showSummaryKey = !_showSummaryKey,
+                            ),
+                            tooltip: _showSummaryKey
+                                ? strings['settings_hide_password']
+                                : strings['settings_show_password'],
+                            icon: Icon(
+                              _showSummaryKey
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.visibility_rounded,
+                            ),
+                          ),
                         ),
                       ),
                       const SizedBox(height: 18),

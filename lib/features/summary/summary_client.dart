@@ -34,6 +34,11 @@ class DastresaSummaryClient implements SummaryProvider {
       throw const SummaryException('summary_failed', 'Summary URL must use HTTPS');
     }
 
+    final apiKey = secrets.summaryApiKey.trim();
+    if (RegExp(r'[\x00-\x1F\x7F]').hasMatch(apiKey)) {
+      throw const SummaryException('summary_failed', 'Invalid API key format');
+    }
+
     final dio = NetworkFactory.plainDio(baseUrl);
     try {
       final response = await dio.post<dynamic>(
@@ -47,9 +52,7 @@ class DastresaSummaryClient implements SummaryProvider {
           contentType: Headers.jsonContentType,
           followRedirects: false,
           validateStatus: (status) => status != null && status < 500,
-          headers: secrets.summaryApiKey.trim().isEmpty
-              ? null
-              : {'X-Api-Key': secrets.summaryApiKey.trim()},
+          headers: apiKey.isEmpty ? null : {'X-Api-Key': apiKey},
         ),
       );
 
