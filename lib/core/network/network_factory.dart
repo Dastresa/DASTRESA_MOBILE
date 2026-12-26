@@ -34,6 +34,9 @@ class NetworkFactory {
         baseUrl: baseUrl,
         connectTimeout: const Duration(seconds: 12),
         receiveTimeout: timeout ?? const Duration(seconds: 45),
+        sendTimeout: const Duration(seconds: 25),
+        followRedirects: false,
+        maxRedirects: 0,
         headers: const {'Accept': 'application/json'},
       ),
     );

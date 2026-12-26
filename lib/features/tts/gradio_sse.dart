@@ -32,8 +32,17 @@ List<dynamic> parseGradioSse(String raw) {
     }
 
     if (event == 'error') {
-      final detail = dataLines.isEmpty ? 'unknown error' : dataLines.join('\n');
-      throw FormatException('Synthesis failed: $detail');
+      final rawDetail =
+          dataLines.isEmpty ? 'unknown error' : dataLines.join(' ');
+      final safeDetail = rawDetail
+          .replaceAll(RegExp(r'[\x00-\x1F\x7F]'), ' ')
+          .trim();
+      final clipped = safeDetail.length > 160
+          ? '${safeDetail.substring(0, 160)}...'
+          : safeDetail;
+      throw FormatException(
+        'Synthesis failed: ${clipped.isEmpty ? 'unknown error' : clipped}',
+      );
     }
   }
 

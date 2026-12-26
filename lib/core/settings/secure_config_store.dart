@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -21,11 +22,25 @@ class SecureConfigStore {
   static const _settingsPinSaltKey = 'settings.pinSalt';
   static const _pinFailedAttemptsKey = 'settings.pinFailedAttempts';
   static const _pinLockedUntilKey = 'settings.pinLockedUntilMs';
+  static const _pinLockoutTierKey = 'settings.pinLockoutTier';
   static const int _pinHashRounds = 5000;
   static const int maxPinAttempts = 5;
-  static const Duration pinLockoutDuration = Duration(seconds: 30);
+  static const List<int> _lockoutScheduleSeconds = [30, 60, 120, 300, 600];
 
   final FlutterSecureStorage _storage;
+  Future<void> _pinLockQueue = Future<void>.value();
+
+  Future<T> _withPinLock<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _pinLockQueue = _pinLockQueue.catchError((_) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stackTrace) {
+        completer.completeError(error, stackTrace);
+      }
+    });
+    return completer.future;
+  }
 
   String _generateSalt() {
     final random = Random.secure();
@@ -103,7 +118,7 @@ class SecureConfigStore {
     ]);
   }
 
-  Future<void> setSettingsPin(String pin) async {
+  Future<void> setSettingsPin(String pin) => _withPinLock(() async {
     if (pin.isEmpty) {
       await Future.wait([
         _storage.delete(key: _settingsPinHashKey),
@@ -117,9 +132,13 @@ class SecureConfigStore {
         _storage.write(key: _settingsPinHashKey, value: hash),
       ]);
     }
-  }
+  });
 
-  Future<bool> verifySettingsPin(String pin) async {
+  Future<bool> verifySettingsPin(String pin) => _withPinLock(() async {
+    if (await _getPinLockoutRemainingSecondsUnsafe() > 0) {
+      return false;
+    }
+
     final stored = await _storage.read(key: _settingsPinHashKey);
     if (stored == null || stored.isEmpty) return true;
 
@@ -127,16 +146,21 @@ class SecureConfigStore {
     if (salt == null || salt.isEmpty) {
       // One-time transparent upgrade from legacy unsalted SHA-256 hash.
       if (_constantTimeEquals(stored, sha256Hex(pin))) {
-        await setSettingsPin(pin);
+        final nextSalt = _generateSalt();
+        final nextHash = _hashPinWithSalt(pin, nextSalt);
+        await Future.wait([
+          _storage.write(key: _settingsPinSaltKey, value: nextSalt),
+          _storage.write(key: _settingsPinHashKey, value: nextHash),
+        ]);
         return true;
       }
       return false;
     }
 
     return _constantTimeEquals(stored, _hashPinWithSalt(pin, salt));
-  }
+  });
 
-  Future<int> getPinLockoutRemainingSeconds() async {
+  Future<int> _getPinLockoutRemainingSecondsUnsafe() async {
     final raw = await _storage.read(key: _pinLockedUntilKey);
     final ms = int.tryParse(raw ?? '');
     if (ms == null) return 0;
@@ -149,33 +173,46 @@ class SecureConfigStore {
     return until.difference(now).inSeconds + 1;
   }
 
-  Future<void> resetPinLockout() async {
+  Future<int> getPinLockoutRemainingSeconds() =>
+      _withPinLock(_getPinLockoutRemainingSecondsUnsafe);
+
+  Future<void> resetPinLockout() => _withPinLock(() async {
     await Future.wait([
       _storage.delete(key: _pinFailedAttemptsKey),
       _storage.delete(key: _pinLockedUntilKey),
+      _storage.delete(key: _pinLockoutTierKey),
     ]);
-  }
+  });
 
-  Future<int> recordFailedPinAttempt() async {
+  Future<int> recordFailedPinAttempt() => _withPinLock(() async {
+    final existingLock = await _getPinLockoutRemainingSecondsUnsafe();
+    if (existingLock > 0) return existingLock;
+
     final raw = await _storage.read(key: _pinFailedAttemptsKey);
     final attempts = (int.tryParse(raw ?? '') ?? 0) + 1;
     if (attempts >= maxPinAttempts) {
-      final until = DateTime.now().add(pinLockoutDuration);
+      final rawTier = await _storage.read(key: _pinLockoutTierKey);
+      final tier = (int.tryParse(rawTier ?? '') ?? 0)
+          .clamp(0, _lockoutScheduleSeconds.length - 1);
+      final seconds = _lockoutScheduleSeconds[tier];
+      final nextTier = (tier + 1).clamp(0, _lockoutScheduleSeconds.length - 1);
+      final until = DateTime.now().add(Duration(seconds: seconds));
       await Future.wait([
         _storage.delete(key: _pinFailedAttemptsKey),
         _storage.write(
           key: _pinLockedUntilKey,
           value: until.millisecondsSinceEpoch.toString(),
         ),
+        _storage.write(key: _pinLockoutTierKey, value: nextTier.toString()),
       ]);
-      return pinLockoutDuration.inSeconds;
+      return seconds;
     }
     await _storage.write(
       key: _pinFailedAttemptsKey,
       value: attempts.toString(),
     );
     return 0;
-  }
+  });
 
   Future<bool> hasSettingsPin() async {
     final stored = await _storage.read(key: _settingsPinHashKey);

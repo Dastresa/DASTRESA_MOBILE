@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
@@ -14,6 +13,7 @@ import '../../app/theme/app_theme.dart';
 import '../../core/contracts/speech_engine.dart';
 import '../../core/contracts/summary_provider.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/security/pdf_file_guard.dart';
 import '../../core/utils/hash_utils.dart';
 import '../../core/utils/persian_text.dart';
 import '../highlight/highlight_card_sheet.dart';
@@ -807,7 +807,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       _error = null;
     });
 
-    if (!File(widget.path).existsSync()) {
+    final validation = await PdfFileGuard.validateLocalFile(widget.path);
+    if (!mounted) return;
+    if (!validation.isValid) {
       setState(() {
         _loading = false;
         _error = context.strings['home_file_missing'];
@@ -1191,7 +1193,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           .read(settingsControllerProvider.notifier)
           .rememberDocument(
             path: widget.path,
-            title: widget.title,
+            title: PdfFileGuard.sanitizeDisplayTitle(widget.title),
             page: _page,
           );
     }

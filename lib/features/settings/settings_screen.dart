@@ -9,6 +9,7 @@ import '../../core/config/app_config.dart';
 import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_secrets.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/network/url_validator.dart';
 import '../../core/platform/launcher_service.dart';
 import '../../core/platform/screen_security_service.dart';
 import '../../core/settings/secure_config_store.dart';
@@ -67,6 +68,7 @@ class _PinGateDialogState extends State<_PinGateDialog> {
   }
 
   Future<void> _verify() async {
+    if (_checking) return;
     final remaining = await widget.store.getPinLockoutRemainingSeconds();
     if (!mounted) return;
     if (remaining > 0) {
@@ -223,12 +225,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
-  bool _isValidHttpsUrl(String raw) {
-    final uri = Uri.tryParse(raw.trim());
-    return uri != null &&
-        uri.scheme.toLowerCase() == 'https' &&
-        uri.host.isNotEmpty;
-  }
+  bool _isValidHttpsUrl(String raw) =>
+      UrlValidator.parseSafeHttpsBaseUrl(raw) != null;
 
   void _showMessage(String message) {
     if (!mounted) return;

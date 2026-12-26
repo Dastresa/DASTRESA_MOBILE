@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import '../../core/config/app_config.dart';
 import '../../core/contracts/summary_provider.dart';
 import '../../core/network/network_factory.dart';
+import '../../core/network/url_validator.dart';
 import '../../core/settings/secure_config_store.dart';
 
 /// Opt-in client for `dastresa-summary-api`.
@@ -19,19 +20,21 @@ class DastresaSummaryClient implements SummaryProvider {
     required String text,
     required String locale,
   }) async {
-    if (text.trim().isEmpty) {
+    final trimmedText = text.trim();
+    if (trimmedText.isEmpty) {
       throw const SummaryException('text_too_short');
+    }
+    if (trimmedText.length > 50000) {
+      throw const SummaryException('summary_failed', 'Input exceeds limit');
     }
 
     final secrets = await _secrets.load();
-    final baseUrl = secrets.summaryBaseUrl.trim().isEmpty
+    final rawUrl = secrets.summaryBaseUrl.trim().isEmpty
         ? AppConfig.summaryBaseUrl
         : secrets.summaryBaseUrl.trim();
-    final baseUri = Uri.tryParse(baseUrl);
-    if (baseUri == null ||
-        baseUri.scheme.toLowerCase() != 'https' ||
-        baseUri.host.isEmpty) {
-      throw const SummaryException('summary_failed', 'Summary URL must use HTTPS');
+    final baseUri = UrlValidator.parseSafeHttpsBaseUrl(rawUrl);
+    if (baseUri == null) {
+      throw const SummaryException('summary_failed', 'Invalid HTTPS summary URL');
     }
 
     final apiKey = secrets.summaryApiKey.trim();
@@ -39,7 +42,7 @@ class DastresaSummaryClient implements SummaryProvider {
       throw const SummaryException('summary_failed', 'Invalid API key format');
     }
 
-    final dio = NetworkFactory.plainDio(baseUrl);
+    final dio = NetworkFactory.plainDio(baseUri.toString());
     try {
       final response = await dio.post<dynamic>(
         '/api/summarize',
@@ -89,10 +92,7 @@ class DastresaSummaryClient implements SummaryProvider {
         final code = data['error']?.toString() ?? data['code']?.toString();
         if (code != null) throw SummaryException(_normalizeCode(code));
       }
-      throw SummaryException(
-        'network',
-        error.message ?? error.type.name,
-      );
+      throw SummaryException('network', error.type.name);
     }
   }
 

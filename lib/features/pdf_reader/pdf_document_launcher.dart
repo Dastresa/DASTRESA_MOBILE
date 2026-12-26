@@ -1,13 +1,11 @@
-import 'dart:io';
-
 import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/security/pdf_file_guard.dart';
 import 'reader_screen.dart';
 
 /// Shared application coordinator for picking, opening, and managing PDF documents.
@@ -47,7 +45,7 @@ class PdfDocumentLauncher {
     }
   }
 
-  /// Validates the target PDF exists on local platforms and pushes [ReaderScreen].
+  /// Validates the target PDF at the trust boundary and pushes [ReaderScreen].
   static Future<void> openDocument(
     BuildContext context, {
     required String path,
@@ -55,11 +53,13 @@ class PdfDocumentLauncher {
     bool showOpenedBanner = false,
   }) async {
     final strings = context.strings;
-    if (!kIsWeb && !File(path).existsSync()) {
+    final validation = await PdfFileGuard.validateLocalFile(path);
+    if (!context.mounted) return;
+    if (!validation.isValid) {
       _showMessage(context, strings['home_file_missing']);
       return;
     }
-    final name = path.split(RegExp(r'[/\\]')).last;
+    final name = validation.sanitizedTitle;
     if (showOpenedBanner) {
       _showMessage(context, '${strings['home_file_opened']} $name');
     }
