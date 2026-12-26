@@ -40,11 +40,15 @@ class MainActivity : AudioServiceActivity() {
                         result.success(enabled)
                     }
                     "openHomeSettings" -> {
-                        val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try {
+                            val intent = Intent(Settings.ACTION_HOME_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(intent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
                         }
-                        startActivity(intent)
-                        result.success(true)
                     }
                     else -> result.notImplemented()
                 }

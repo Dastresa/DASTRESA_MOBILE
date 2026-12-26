@@ -56,7 +56,11 @@ class _StartupAppState extends State<_StartupApp> {
         child: const DastresaApp(),
       );
     } catch (error, stack) {
-      return DastresaErrorApp(message: '$error\n$stack');
+      return DastresaErrorApp(
+        message: kDebugMode
+            ? '$error\n$stack'
+            : 'لطفاً برنامه را ببندید و دوباره باز کنید.',
+      );
     }
   }
 

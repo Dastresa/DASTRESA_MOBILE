@@ -153,8 +153,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       (f) =>
           f != null &&
           (f.path.toLowerCase().endsWith('.pdf') ||
-              f.mimeType == 'application/pdf' ||
-              f.type == SharedMediaType.file),
+              f.mimeType?.toLowerCase() == 'application/pdf'),
       orElse: () => null,
     );
     if (pdf == null || pdf.path.isEmpty) return;

@@ -48,8 +48,6 @@ class _PinGateDialog extends StatefulWidget {
 }
 
 class _PinGateDialogState extends State<_PinGateDialog> {
-  static int _failedAttempts = 0;
-  static DateTime? _lockedUntil;
   final TextEditingController _controller = TextEditingController();
   String? _error;
   bool _checking = false;
@@ -61,10 +59,9 @@ class _PinGateDialogState extends State<_PinGateDialog> {
   }
 
   Future<void> _verify() async {
-    final now = DateTime.now();
-    final lockedUntil = _lockedUntil;
-    if (lockedUntil != null && now.isBefore(lockedUntil)) {
-      final remaining = lockedUntil.difference(now).inSeconds + 1;
+    final remaining = await widget.store.getPinLockoutRemainingSeconds();
+    if (!mounted) return;
+    if (remaining > 0) {
       final fa = Localizations.localeOf(context).languageCode != 'en';
       setState(() {
         _error = fa
@@ -81,19 +78,17 @@ class _PinGateDialogState extends State<_PinGateDialog> {
     if (!mounted) return;
     setState(() => _checking = false);
     if (valid) {
-      _failedAttempts = 0;
-      _lockedUntil = null;
-      Navigator.pop(context, true);
+      await widget.store.resetPinLockout();
+      if (mounted) Navigator.pop(context, true);
     } else {
-      _failedAttempts++;
-      if (_failedAttempts >= 5) {
-        _lockedUntil = DateTime.now().add(const Duration(seconds: 30));
-        _failedAttempts = 0;
+      final lockSeconds = await widget.store.recordFailedPinAttempt();
+      if (!mounted) return;
+      if (lockSeconds > 0) {
         final fa = Localizations.localeOf(context).languageCode != 'en';
         setState(() {
           _error = fa
-              ? 'تعداد تلاش بیش از حد است. ۳۰ ثانیه صبر کنید.'
-              : 'Too many attempts. Wait 30 seconds.';
+              ? 'تعداد تلاش بیش از حد است. $lockSeconds ثانیه صبر کنید.'
+              : 'Too many attempts. Wait $lockSeconds seconds.';
         });
       } else {
         setState(() => _error = context.strings['settings_pin_wrong']);
