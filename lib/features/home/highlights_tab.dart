@@ -1,143 +1,46 @@
-import 'dart:async';
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
+import '../../core/contracts/saved_quote_repository.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/utils/persian_text.dart';
 import '../highlight/highlight_card_sheet.dart';
-import '../pdf_reader/pdf_highlights.dart';
-import '../pdf_reader/region_ocr.dart';
 
-class _QuoteEntry {
-  const _QuoteEntry({
-    required this.text,
-    required this.title,
-    required this.page,
-    required this.color,
-  });
-
-  final String text;
-  final String title;
-  final int page;
-  final Color color;
-}
-
-class HighlightsTab extends ConsumerStatefulWidget {
+class HighlightsTab extends ConsumerWidget {
   const HighlightsTab({super.key, this.onOpenMenu});
 
   final VoidCallback? onOpenMenu;
 
   @override
-  ConsumerState<HighlightsTab> createState() => _HighlightsTabState();
-}
-
-class _HighlightsTabState extends ConsumerState<HighlightsTab> {
-  List<_QuoteEntry> _items = const [];
-  bool _loading = true;
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
-    PdfHighlightStore.revision.addListener(_onStorageChanged);
-    RegionQuoteStore.revision.addListener(_onStorageChanged);
-  }
-
-  void _onStorageChanged() {
-    if (!mounted) return;
-    unawaited(_load());
-  }
-
-  @override
-  void dispose() {
-    PdfHighlightStore.revision.removeListener(_onStorageChanged);
-    RegionQuoteStore.revision.removeListener(_onStorageChanged);
-    super.dispose();
-  }
-
-  String _cleanTitle(String raw) {
-    final name = raw.split(RegExp(r'[/\\]')).last;
-    return name.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
-  }
-
-  Future<void> _load() async {
-    final recents = ref.read(settingsControllerProvider).recentDocuments;
-    final list = <_QuoteEntry>[];
-
-    try {
-      final pdfHighlights = await PdfHighlightStore.loadAll();
-      for (final h in pdfHighlights) {
-        if (h.text.trim().isEmpty) continue;
-        String docTitle = _cleanTitle(h.documentId);
-        for (final doc in recents) {
-          if (doc.path == h.documentId || doc.title == h.documentId) {
-            docTitle = _cleanTitle(doc.title);
-            break;
-          }
-        }
-        list.add(
-          _QuoteEntry(
-            text: h.text.trim(),
-            title: docTitle,
-            page: h.pageNumber,
-            color: Color(h.color),
-          ),
-        );
-      }
-    } catch (_) {}
-
-    try {
-      final quotes = await RegionQuoteStore.loadAll();
-      const colors = [Color(0xFFFDE047), Color(0xFFBBF7D0)];
-      for (var i = 0; i < quotes.length; i++) {
-        final q = quotes[i];
-        if (q.text.trim().isEmpty) continue;
-        list.add(
-          _QuoteEntry(
-            text: q.text.trim(),
-            title: _cleanTitle(q.path),
-            page: q.page,
-            color: colors[i % colors.length],
-          ),
-        );
-      }
-    } catch (_) {}
-
-    if (mounted) {
-      setState(() {
-        _items = list;
-        _loading = false;
-      });
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final strings = context.strings;
-    final settings = ref.watch(settingsControllerProvider);
-    final fa = settings.language == AppLanguage.fa;
+    final fa = ref.watch(
+      settingsControllerProvider.select((s) => s.language == AppLanguage.fa),
+    );
+    final quotesState = ref.watch(savedQuotesProvider);
+    final items = quotesState.valueOrNull ?? const <SavedQuoteEntry>[];
+    final loading = quotesState.isLoading && !quotesState.hasValue;
     final theme = Theme.of(context);
 
     return Scaffold(
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: _load,
+          onRefresh: () => ref.read(savedQuotesProvider.notifier).refresh(),
           child: ListView.builder(
             padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
-            itemCount: (_loading || _items.isEmpty) ? 2 : _items.length + 1,
+            itemCount: (loading || items.isEmpty) ? 2 : items.length + 1,
             itemBuilder: (context, index) {
               if (index == 0) {
                 return Padding(
                   padding: const EdgeInsets.only(bottom: 18),
                   child: Row(
                     children: [
-                      if (widget.onOpenMenu != null) ...[
+                      if (onOpenMenu != null) ...[
                         IconButton.filledTonal(
                           tooltip: strings['reader_menu'],
-                          onPressed: widget.onOpenMenu,
+                          onPressed: onOpenMenu,
                           icon: const Icon(Icons.menu_rounded),
                         ),
                         const SizedBox(width: 10),
@@ -154,7 +57,7 @@ class _HighlightsTabState extends ConsumerState<HighlightsTab> {
                   ),
                 );
               }
-              if (_loading) {
+              if (loading) {
                 return const Center(
                   child: Padding(
                     padding: EdgeInsets.all(32),
@@ -162,7 +65,7 @@ class _HighlightsTabState extends ConsumerState<HighlightsTab> {
                   ),
                 );
               }
-              if (_items.isEmpty) {
+              if (items.isEmpty) {
                 return Container(
                   padding: const EdgeInsets.all(24),
                   decoration: BoxDecoration(
@@ -190,7 +93,8 @@ class _HighlightsTabState extends ConsumerState<HighlightsTab> {
                   ),
                 );
               }
-              final item = _items[index - 1];
+              final item = items[index - 1];
+              final badgeColor = Color(item.badgeColorValue);
               return Padding(
                 padding: const EdgeInsets.only(bottom: 12),
                 child: Material(
@@ -201,8 +105,8 @@ class _HighlightsTabState extends ConsumerState<HighlightsTab> {
                     onTap: () => showHighlightCardSheet(
                       context: context,
                       initialText: item.text,
-                      documentTitle: item.title,
-                      pageNumber: item.page,
+                      documentTitle: item.documentTitle,
+                      pageNumber: item.pageNumber,
                     ),
                     child: Container(
                       padding: const EdgeInsets.symmetric(
@@ -229,11 +133,11 @@ class _HighlightsTabState extends ConsumerState<HighlightsTab> {
                                   ),
                                   decoration: BoxDecoration(
                                     color: Color.lerp(
-                                          item.color,
+                                          badgeColor,
                                           Colors.white,
                                           0.25,
                                         ) ??
-                                        item.color,
+                                        badgeColor,
                                     borderRadius: BorderRadius.circular(8),
                                   ),
                                   child: Text(
@@ -249,7 +153,7 @@ class _HighlightsTabState extends ConsumerState<HighlightsTab> {
                                 ),
                                 const SizedBox(height: 8),
                                 Text(
-                                  '${item.title}  •  ${strings['page']} ${fa ? toPersianDigits('${item.page}') : '${item.page}'}',
+                                  '${item.documentTitle}  •  ${strings['page']} ${fa ? toPersianDigits('${item.pageNumber}') : '${item.pageNumber}'}',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: theme.textTheme.bodySmall?.copyWith(

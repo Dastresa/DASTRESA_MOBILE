@@ -49,9 +49,9 @@ class RegionQuoteStore {
 
   /// Bumped whenever saved region quotes change so open tabs can refresh.
   static final ValueNotifier<int> revision = ValueNotifier<int>(0);
-  static Future<List<RegionQuote>> loadAll() async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
+  static Future<List<RegionQuote>> loadAll({SharedPreferences? prefs}) async {
+    final store = prefs ?? await SharedPreferences.getInstance();
+    final raw = store.getString(_key);
     if (raw == null) return [];
     try {
       return (jsonDecode(raw) as List)
@@ -64,9 +64,12 @@ class RegionQuoteStore {
     }
   }
 
-  static Future<List<RegionQuote>> load(String path) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
+  static Future<List<RegionQuote>> load(
+    String path, {
+    SharedPreferences? prefs,
+  }) async {
+    final store = prefs ?? await SharedPreferences.getInstance();
+    final raw = store.getString(_key);
     if (raw == null) return [];
     try {
       return (jsonDecode(raw) as List)
@@ -78,12 +81,15 @@ class RegionQuoteStore {
     }
   }
 
-  static Future<void> save(RegionQuote quote) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key);
+  static Future<void> save(
+    RegionQuote quote, {
+    SharedPreferences? prefs,
+  }) async {
+    final store = prefs ?? await SharedPreferences.getInstance();
+    final raw = store.getString(_key);
     final list = raw == null ? <dynamic>[] : (jsonDecode(raw) as List);
     list.add(quote.toJson());
-    if (!await prefs.setString(_key, jsonEncode(list))) {
+    if (!await store.setString(_key, jsonEncode(list))) {
       throw StateError('Could not save quote');
     }
     revision.value++;

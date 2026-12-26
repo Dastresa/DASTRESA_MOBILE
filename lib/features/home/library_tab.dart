@@ -1,7 +1,3 @@
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -9,7 +5,7 @@ import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/utils/persian_text.dart';
-import '../pdf_reader/reader_screen.dart';
+import '../pdf_reader/pdf_document_launcher.dart';
 
 class LibraryTab extends ConsumerStatefulWidget {
   const LibraryTab({super.key, this.onOpenMenu});
@@ -35,77 +31,21 @@ class _LibraryTabState extends ConsumerState<LibraryTab> {
     if (_picking) return;
     setState(() => _picking = true);
     try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['pdf'],
-      );
-      final path = files.isEmpty ? null : files.first.path;
-      if (path == null || path.isEmpty || !mounted) return;
-      await _openDocument(path);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(context.strings['home_choose_pdf_failed'])),
-        );
+      await PdfDocumentLauncher.pickAndOpenPdf(context);
     } finally {
       if (mounted) setState(() => _picking = false);
     }
   }
 
-  Future<void> _openDocument(String path, {int initialPage = 1}) async {
-    if (!kIsWeb && !File(path).existsSync()) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(
-          SnackBar(content: Text(context.strings['home_file_missing'])),
-        );
-      return;
-    }
-    final name = path.split(RegExp(r'[/\\]')).last;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => ReaderScreen(
-          path: path,
-          title: name,
-          initialPage: initialPage,
-        ),
-      ),
-    );
-    if (mounted) setState(() {});
-  }
+  Future<void> _openDocument(String path, {int initialPage = 1}) =>
+      PdfDocumentLauncher.openDocument(
+        context,
+        path: path,
+        initialPage: initialPage,
+      );
 
-  Future<void> _removeRecent(RecentDocument doc) async {
-    final strings = context.strings;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        final scheme = Theme.of(context).colorScheme;
-        return AlertDialog(
-          title: Text(strings['home_remove']),
-          content: Text(doc.title),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(strings['cancel']),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: scheme.error,
-                foregroundColor: scheme.onError,
-              ),
-              child: Text(strings['home_remove']),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed == true) {
-      await ref.read(settingsControllerProvider.notifier).removeRecent(doc.path);
-    }
-  }
+  Future<void> _removeRecent(RecentDocument doc) =>
+      PdfDocumentLauncher.confirmAndRemoveRecent(context, ref, doc);
 
   @override
   Widget build(BuildContext context) {
@@ -124,25 +64,34 @@ class _LibraryTabState extends ConsumerState<LibraryTab> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
           children: [
-            Row(
-              children: [
-                if (widget.onOpenMenu != null) ...[
-                  IconButton.filledTonal(
-                    tooltip: strings['reader_menu'],
-                    onPressed: widget.onOpenMenu,
-                    icon: const Icon(Icons.menu_rounded),
-                  ),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: Text(
-                    strings['library_tab'],
-                    style: theme.textTheme.headlineMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale = MediaQuery.textScalerOf(context).scale(1);
+                final stackActions =
+                    constraints.maxWidth < 430 || textScale > 1.25;
+
+                final headerRow = Row(
+                  children: [
+                    if (widget.onOpenMenu != null) ...[
+                      IconButton.filledTonal(
+                        tooltip: strings['reader_menu'],
+                        onPressed: widget.onOpenMenu,
+                        icon: const Icon(Icons.menu_rounded),
+                      ),
+                      const SizedBox(width: 10),
+                    ],
+                    Expanded(
+                      child: Text(
+                        strings['library_tab'],
+                        style: theme.textTheme.headlineMedium?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                OutlinedButton.icon(
+                  ],
+                );
+
+                final openButton = OutlinedButton.icon(
                   onPressed: _picking ? null : _openPdf,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: theme.colorScheme.onSurface,
@@ -159,8 +108,27 @@ class _LibraryTabState extends ConsumerState<LibraryTab> {
                     color: theme.colorScheme.primary,
                   ),
                   label: Text(strings['home_open_pdf']),
-                ),
-              ],
+                );
+
+                if (stackActions) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      headerRow,
+                      const SizedBox(height: 12),
+                      openButton,
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    Expanded(child: headerRow),
+                    const SizedBox(width: 12),
+                    openButton,
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 16),
             TextField(

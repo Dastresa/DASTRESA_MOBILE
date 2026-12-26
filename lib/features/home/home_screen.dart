@@ -1,37 +1,21 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:file_picker/file_picker.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
+import '../../core/contracts/saved_quote_repository.dart';
 import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/utils/persian_text.dart';
 import '../highlight/highlight_card_sheet.dart';
 import '../magnifier/magnifier_screen.dart';
-import '../pdf_reader/pdf_highlights.dart';
-import '../pdf_reader/reader_screen.dart';
-import '../pdf_reader/region_ocr.dart';
+import '../pdf_reader/pdf_document_launcher.dart';
 import '../settings/settings_screen.dart';
-
-class _SavedHighlightItem {
-  const _SavedHighlightItem({
-    required this.text,
-    required this.documentTitle,
-    required this.pageNumber,
-    required this.badgeColor,
-  });
-
-  final String text;
-  final String documentTitle;
-  final int pageNumber;
-  final Color badgeColor;
-}
 
 class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({
@@ -53,92 +37,18 @@ class HomeScreen extends ConsumerStatefulWidget {
 
 class _HomeScreenState extends ConsumerState<HomeScreen> {
   bool _picking = false;
-  List<_SavedHighlightItem> _highlights = const [];
   StreamSubscription<List<SharedMediaFile>>? _shareSubscription;
 
   @override
   void initState() {
     super.initState();
     _initShareSheet();
-    _loadHighlights();
-    PdfHighlightStore.revision.addListener(_onHighlightsChanged);
-    RegionQuoteStore.revision.addListener(_onHighlightsChanged);
-  }
-
-  void _onHighlightsChanged() {
-    if (!mounted) return;
-    unawaited(_loadHighlights());
   }
 
   @override
   void dispose() {
-    PdfHighlightStore.revision.removeListener(_onHighlightsChanged);
-    RegionQuoteStore.revision.removeListener(_onHighlightsChanged);
     _shareSubscription?.cancel();
     super.dispose();
-  }
-
-  String _titleFromPath(String path) {
-    final cleaned = path.split(RegExp(r'[/\\]')).last;
-    return cleaned.replaceAll(RegExp(r'\.pdf$', caseSensitive: false), '');
-  }
-
-  String _titleForDocumentId(String documentId, List<RecentDocument> recents) {
-    for (final doc in recents) {
-      if (doc.path == documentId || doc.title == documentId) {
-        return doc.title.replaceAll(
-          RegExp(r'\.pdf$', caseSensitive: false),
-          '',
-        );
-      }
-    }
-    if (documentId.contains('/') || documentId.contains('\\')) {
-      return _titleFromPath(documentId);
-    }
-    return documentId;
-  }
-
-  Future<void> _loadHighlights() async {
-    final recents = ref.read(settingsControllerProvider).recentDocuments;
-    final items = <_SavedHighlightItem>[];
-
-    try {
-      final pdfHighlights = await PdfHighlightStore.loadAll();
-      for (final h in pdfHighlights) {
-        final trimmed = h.text.trim();
-        if (trimmed.isEmpty) continue;
-        items.add(
-          _SavedHighlightItem(
-            text: trimmed,
-            documentTitle: _titleForDocumentId(h.documentId, recents),
-            pageNumber: h.pageNumber,
-            badgeColor: Color(h.color),
-          ),
-        );
-      }
-    } catch (_) {}
-
-    try {
-      final quotes = await RegionQuoteStore.loadAll();
-      const palette = [Color(0xFFFDE047), Color(0xFFBBF7D0)];
-      for (var i = 0; i < quotes.length; i++) {
-        final q = quotes[i];
-        final trimmed = q.text.trim();
-        if (trimmed.isEmpty) continue;
-        items.add(
-          _SavedHighlightItem(
-            text: trimmed,
-            documentTitle: _titleFromPath(q.path),
-            pageNumber: q.page,
-            badgeColor: palette[i % palette.length],
-          ),
-        );
-      }
-    } catch (_) {}
-
-    if (mounted) {
-      setState(() => _highlights = items);
-    }
   }
 
   void _initShareSheet() {
@@ -176,74 +86,30 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     if (_picking) return;
     setState(() => _picking = true);
     try {
-      final files = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: const ['pdf'],
+      await PdfDocumentLauncher.pickAndOpenPdf(
+        context,
+        showOpenedBanner: true,
       );
-      final path = files.isEmpty ? null : files.first.path;
-      if (path == null || path.isEmpty || !mounted) return;
-      await _openDocument(path);
-    } catch (_) {
-      if (!mounted) return;
-      _showMessage(context.strings['home_choose_pdf_failed']);
     } finally {
       if (mounted) setState(() => _picking = false);
     }
   }
 
-  Future<void> _openDocument(String path, {int initialPage = 1}) async {
-    if (!kIsWeb && !File(path).existsSync()) {
-      _showMessage(context.strings['home_file_missing']);
-      return;
-    }
-    final name = path.split(RegExp(r'[/\\]')).last;
-    _showMessage('${context.strings['home_file_opened']} $name');
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) =>
-            ReaderScreen(path: path, title: name, initialPage: initialPage),
-      ),
-    );
-    if (mounted) {
-      setState(() {});
-    }
-  }
+  Future<void> _openDocument(String path, {int initialPage = 1}) =>
+      PdfDocumentLauncher.openDocument(
+        context,
+        path: path,
+        initialPage: initialPage,
+        showOpenedBanner: true,
+      );
 
-  Future<void> _removeRecent(RecentDocument document) async {
-    final strings = context.strings;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        final scheme = Theme.of(context).colorScheme;
-        return AlertDialog(
-          title: Text(strings['home_remove']),
-          content: Text(document.title),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: Text(strings['cancel']),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(context, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: scheme.error,
-                foregroundColor: scheme.onError,
-              ),
-              child: Text(strings['home_remove']),
-            ),
-          ],
-        );
-      },
-    );
-    if (confirmed == true) {
-      await ref
-          .read(settingsControllerProvider.notifier)
-          .removeRecent(document.path);
-      if (mounted) {
-        _showMessage(strings['home_recent_removed']);
-      }
-    }
-  }
+  Future<void> _removeRecent(RecentDocument document) =>
+      PdfDocumentLauncher.confirmAndRemoveRecent(
+        context,
+        ref,
+        document,
+        showRemovedBanner: true,
+      );
 
   Future<void> _showProfilePicker() async {
     final strings = context.strings;
@@ -305,7 +171,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     );
   }
 
-  void _showAllHighlights() {
+  void _showAllHighlights(List<SavedQuoteEntry> highlights) {
     final strings = context.strings;
     final fa = ref.read(settingsControllerProvider).language == AppLanguage.fa;
     showModalBottomSheet<void>(
@@ -330,7 +196,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               ),
               const Divider(height: 1),
               Expanded(
-                child: _highlights.isEmpty
+                child: highlights.isEmpty
                     ? Center(
                         child: Padding(
                           padding: const EdgeInsets.all(24),
@@ -343,10 +209,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     : ListView.separated(
                         controller: scrollController,
                         padding: const EdgeInsets.all(20),
-                        itemCount: _highlights.length,
+                        itemCount: highlights.length,
                         separatorBuilder: (_, _) => const SizedBox(height: 12),
                         itemBuilder: (context, index) {
-                          final item = _highlights[index];
+                          final item = highlights[index];
                           return _HighlightCard(
                             item: item,
                             pageWord: strings['page'],
@@ -382,14 +248,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
   Widget build(BuildContext context) {
     final strings = context.strings;
     final settings = ref.watch(settingsControllerProvider);
+    final highlights =
+        ref.watch(savedQuotesProvider).valueOrNull ?? const <SavedQuoteEntry>[];
     final fa = settings.language == AppLanguage.fa;
     final theme = Theme.of(context);
     final recent = settings.recentDocuments;
     final heroDoc = recent.isNotEmpty ? recent.first : null;
     final listDocs = recent.length > 1 ? recent.sublist(1) : recent;
-    final previewHighlights = _highlights.length > 2
-        ? _highlights.sublist(0, 2)
-        : _highlights;
+    final previewHighlights = highlights.length > 2
+        ? highlights.sublist(0, 2)
+        : highlights;
     final profileLabel = AccessibilityProfile.byId(settings.profileId)
         .label(fa);
 
@@ -399,69 +267,82 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           padding: const EdgeInsets.fromLTRB(24, 18, 24, 32),
           children: [
             // Top header: "کتابخانه من" + Profile dropdown + "+ باز کردن PDF"
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (widget.onOpenMenu != null) ...[
-                  IconButton.filledTonal(
-                    tooltip: strings['reader_menu'],
-                    onPressed: widget.onOpenMenu,
-                    icon: const Icon(Icons.menu_rounded),
-                  ),
-                  const SizedBox(width: 10),
-                ],
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Semantics(
-                        header: true,
-                        child: Text(
-                          strings['home_my_library'],
-                          style: theme.textTheme.headlineMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale = MediaQuery.textScalerOf(context).scale(1);
+                final stackActions =
+                    constraints.maxWidth < 430 || textScale > 1.25;
+
+                final titleGroup = Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if (widget.onOpenMenu != null) ...[
+                      IconButton.filledTonal(
+                        tooltip: strings['reader_menu'],
+                        onPressed: widget.onOpenMenu,
+                        icon: const Icon(Icons.menu_rounded),
                       ),
-                      const SizedBox(height: 4),
-                      InkWell(
-                        onTap: _showProfilePicker,
-                        borderRadius: BorderRadius.circular(10),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 2,
-                            vertical: 4,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(
-                                Icons.settings_outlined,
-                                size: 18,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '${strings['home_profile_prefix']} $profileLabel',
-                                style: theme.textTheme.bodyMedium?.copyWith(
-                                  color: theme.colorScheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.keyboard_arrow_down_rounded,
-                                size: 18,
-                                color: theme.colorScheme.onSurfaceVariant,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                      const SizedBox(width: 10),
                     ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                OutlinedButton.icon(
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Semantics(
+                            header: true,
+                            child: Text(
+                              strings['home_my_library'],
+                              style: theme.textTheme.headlineMedium?.copyWith(
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 4),
+                          InkWell(
+                            onTap: _showProfilePicker,
+                            borderRadius: BorderRadius.circular(10),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 2,
+                                vertical: 4,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.settings_outlined,
+                                    size: 18,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      '${strings['home_profile_prefix']} $profileLabel',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.bodyMedium?.copyWith(
+                                        color:
+                                            theme.colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 18,
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                );
+
+                final openButton = OutlinedButton.icon(
                   onPressed: _picking ? null : _openPdf,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: theme.colorScheme.onSurface,
@@ -495,8 +376,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     strings['home_open_pdf'],
                     style: const TextStyle(fontWeight: FontWeight.w700),
                   ),
-                ),
-              ],
+                );
+
+                if (stackActions) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      titleGroup,
+                      const SizedBox(height: 12),
+                      openButton,
+                    ],
+                  );
+                }
+
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: titleGroup),
+                    const SizedBox(width: 12),
+                    openButton,
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 22),
 
@@ -552,19 +453,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             const SizedBox(height: 30),
 
             // "گزیده‌های من" section
-            Row(
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: 8,
+              runSpacing: 4,
               children: [
-                Expanded(
-                  child: Text(
-                    strings['home_my_highlights'],
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                Text(
+                  strings['home_my_highlights'],
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
-                if (_highlights.isNotEmpty)
+                if (highlights.isNotEmpty)
                   TextButton.icon(
-                    onPressed: widget.onOpenHighlights ?? _showAllHighlights,
+                    onPressed: widget.onOpenHighlights ??
+                        () => _showAllHighlights(highlights),
                     iconAlignment: IconAlignment.end,
                     icon: const Icon(Icons.navigate_next_rounded, size: 22),
                     label: Text(strings['home_all_highlights']),
@@ -866,7 +770,7 @@ class _HighlightCard extends StatelessWidget {
     required this.onTap,
   });
 
-  final _SavedHighlightItem item;
+  final SavedQuoteEntry item;
   final String pageWord;
   final bool fa;
   final VoidCallback onTap;
@@ -877,8 +781,8 @@ class _HighlightCard extends StatelessWidget {
     final pageNum = fa
         ? toPersianDigits('${item.pageNumber}')
         : '${item.pageNumber}';
-    final softBg =
-        Color.lerp(item.badgeColor, Colors.white, 0.25) ?? item.badgeColor;
+    final badgeColor = Color(item.badgeColorValue);
+    final softBg = Color.lerp(badgeColor, Colors.white, 0.25) ?? badgeColor;
 
     return Material(
       color: theme.colorScheme.surfaceContainerLow,
