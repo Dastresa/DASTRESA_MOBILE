@@ -4,10 +4,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/contracts/saved_quote_repository.dart';
 import '../core/contracts/speech_engine.dart';
 import '../core/contracts/summary_provider.dart';
+import '../core/contracts/word_meaning_provider.dart';
 import '../core/models/app_settings.dart';
 import '../core/settings/secure_config_store.dart';
 import '../core/settings/settings_controller.dart';
 import '../core/settings/settings_repository.dart';
+import '../features/dictionary/gemini_word_meaning_client.dart';
 import '../features/highlight/saved_quote_repository.dart';
 import '../features/summary/summary_client.dart';
 import '../features/tts/dastresa_audio_handler.dart';
@@ -63,6 +65,10 @@ final speechEngineProvider = Provider<SpeechEngine>((ref) {
 
 final summaryProvider = Provider<SummaryProvider>(
   (ref) => DastresaSummaryClient(ref.watch(secureConfigStoreProvider)),
+);
+
+final wordMeaningProvider = Provider<WordMeaningProvider>(
+  (ref) => GeminiWordMeaningClient(ref.watch(secureConfigStoreProvider)),
 );
 
 final savedQuoteRepositoryProvider = Provider<SavedQuoteRepository>((ref) {

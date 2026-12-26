@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
@@ -12,11 +13,14 @@ import '../../app/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/contracts/speech_engine.dart';
 import '../../core/contracts/summary_provider.dart';
+import '../../core/contracts/word_meaning_provider.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/security/pdf_file_guard.dart';
 import '../../core/utils/hash_utils.dart';
 import '../../core/utils/persian_text.dart';
+import '../dictionary/word_meaning_overlay.dart';
 import '../highlight/highlight_card_sheet.dart';
+import '../settings/settings_screen.dart';
 import '../summary/summary_sheet.dart';
 import 'pdf_highlight_ocr.dart';
 import 'pdf_highlight_sheet.dart';
@@ -90,6 +94,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final List<PdfHighlight> _highlights = [];
   final Map<int, List<PdfHighlight>> _highlightsByPage = {};
   Color _highlightColor = pdfHighlightDefaultColor;
+
+  final GlobalKey _contentStackKey = GlobalKey();
+  int _meaningRequestSeq = 0;
+  String? _meaningWord;
+  String _meaningContext = '';
+  Offset? _meaningAnchor;
+  bool _meaningLoading = false;
+  String? _meaningText;
+  String? _meaningErrorCode;
 
   // Scanned-page OCR state shared by the current page only.
   final Map<int, ParsedOcr> _ocrCache = {};
@@ -327,6 +340,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final normalized = hit.$2;
 
     if (details.type == PdfViewerGeneralTapType.tap) {
+      if (_meaningWord != null) {
+        _dismissWordMeaning();
+        return true;
+      }
       if (_ocrSelection != null) {
         _clearOcrSelection();
         return true;
@@ -910,6 +927,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       _ocrSelectionPage = 0;
       _ocrDragBaseRect = null;
       _ocrDragAccum = Offset.zero;
+      _clearWordMeaningState();
     });
     _rememberPosition();
     _scheduleInspectPage(number);
@@ -990,6 +1008,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       _ocrSelectionPage = 0;
       _ocrDragBaseRect = null;
       _ocrDragAccum = Offset.zero;
+      _clearWordMeaningState();
     });
     _scheduleInspectPage(target);
     _rememberPosition();
@@ -1657,6 +1676,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     }
 
     return Stack(
+      key: _contentStackKey,
       children: [
         Positioned.fill(
           child: _reflow
@@ -1770,12 +1790,140 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     onCustomColor: _pickOcrHighlightColor,
                     onSave: () => unawaited(_commitOcrSelection()),
                     onCancel: _clearOcrSelection,
+                    onLookupMeaning: () {
+                      final box = _contentStackKey.currentContext
+                          ?.findRenderObject() as RenderBox?;
+                      final size = box?.size ?? MediaQuery.sizeOf(context);
+                      final pageContext = parsed.words.map((w) => w.text).join(' ');
+                      unawaited(
+                        _lookupWordMeaning(
+                          rawSelection: preview,
+                          anchor: Offset(size.width / 2, size.height * 0.62),
+                          contextText: pageContext,
+                        ),
+                      );
+                    },
                   );
                 },
               ),
             ),
           ),
+        if (_meaningWord != null && _meaningAnchor != null)
+          Positioned.fill(
+            child: WordMeaningOverlay(
+              word: _meaningWord!,
+              anchor: _meaningAnchor!,
+              palette: palette,
+              loading: _meaningLoading,
+              meaning: _meaningText,
+              errorCode: _meaningErrorCode,
+              onClose: _dismissWordMeaning,
+              onRetry: () {
+                final word = _meaningWord;
+                final anchor = _meaningAnchor;
+                if (word == null || anchor == null) return;
+                unawaited(
+                  _lookupWordMeaning(
+                    rawSelection: word,
+                    anchor: anchor,
+                    contextText: _meaningContext,
+                  ),
+                );
+              },
+              onConfigureKey: () => unawaited(_configureGeminiKeyAndRetry()),
+            ),
+          ),
       ],
+    );
+  }
+
+  void _clearWordMeaningState() {
+    _meaningRequestSeq++;
+    _meaningWord = null;
+    _meaningContext = '';
+    _meaningAnchor = null;
+    _meaningLoading = false;
+    _meaningText = null;
+    _meaningErrorCode = null;
+  }
+
+  void _dismissWordMeaning() {
+    if (_meaningWord == null) return;
+    setState(_clearWordMeaningState);
+  }
+
+  Future<void> _lookupWordMeaning({
+    required String rawSelection,
+    required Offset anchor,
+    String? contextText,
+    bool anchorIsGlobal = false,
+  }) async {
+    final cleanedWord = rawSelection.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleanedWord.isEmpty) return;
+
+    var localAnchor = anchor;
+    if (anchorIsGlobal) {
+      final box = _contentStackKey.currentContext?.findRenderObject()
+          as RenderBox?;
+      if (box != null) {
+        localAnchor = box.globalToLocal(anchor);
+      }
+    }
+
+    final snippet = extractContextSnippet(
+      contextText ?? _pageTexts[_page],
+      cleanedWord,
+    );
+    final seq = ++_meaningRequestSeq;
+    setState(() {
+      _meaningWord = cleanedWord;
+      _meaningContext = snippet;
+      _meaningAnchor = localAnchor;
+      _meaningLoading = true;
+      _meaningText = null;
+      _meaningErrorCode = null;
+    });
+
+    final targetLanguage = ref.read(settingsControllerProvider).language.code;
+    try {
+      final result = await ref.read(wordMeaningProvider).lookup(
+        WordMeaningRequest(
+          word: cleanedWord,
+          contextSentence: snippet,
+          targetLanguage: targetLanguage,
+        ),
+      );
+      if (!mounted || seq != _meaningRequestSeq) return;
+      setState(() {
+        _meaningLoading = false;
+        _meaningText = result.meaning;
+        _meaningErrorCode = null;
+      });
+    } catch (error) {
+      if (!mounted || seq != _meaningRequestSeq) return;
+      setState(() {
+        _meaningLoading = false;
+        _meaningText = null;
+        _meaningErrorCode = wordMeaningErrorCode(error);
+      });
+    }
+  }
+
+  Future<void> _configureGeminiKeyAndRetry() async {
+    final unlocked = await unlockSettingsGate(context, ref);
+    if (!unlocked || !mounted) return;
+    final saved = await showGeminiApiKeyDialog(
+      context,
+      store: ref.read(secureConfigStoreProvider),
+    );
+    if (!saved || !mounted) return;
+    final word = _meaningWord;
+    final anchor = _meaningAnchor;
+    if (word == null || anchor == null) return;
+    await _lookupWordMeaning(
+      rawSelection: word,
+      anchor: anchor,
+      contextText: _meaningContext,
     );
   }
 
@@ -1839,6 +1987,42 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             ContextMenuButtonItem(
               label: strings['pdf_highlight_action'],
               onPressed: () => _highlightTextSelection(params),
+            ),
+          );
+          items.insert(
+            0,
+            ContextMenuButtonItem(
+              label: strings['word_meaning_action'],
+              onPressed: () async {
+                final ranges = await params.textSelectionDelegate
+                    .getSelectedTextRanges();
+                final raw = await params.textSelectionDelegate.getSelectedText();
+                final selected = await _normalizeSelectedRanges(
+                  ranges,
+                  _document,
+                  _rawPageTexts,
+                );
+                final lookupText = selected.trim().isEmpty
+                    ? raw.trim()
+                    : selected.trim();
+                final topY = params.anchorB == null
+                    ? params.anchorA.dy
+                    : math.min(params.anchorA.dy, params.anchorB!.dy);
+                final midX = params.anchorB == null
+                    ? params.anchorA.dx
+                    : (params.anchorA.dx + params.anchorB!.dx) / 2;
+                params.dismissContextMenu();
+                if (!mounted || lookupText.isEmpty) return;
+                final pageText = _pageTexts[_page] ??
+                    (_rawPageTexts[_page] != null
+                        ? _normalizeRawPageText(_rawPageTexts[_page]!)
+                        : null);
+                await _lookupWordMeaning(
+                  rawSelection: lookupText,
+                  anchor: Offset(midX, topY),
+                  contextText: pageText,
+                );
+              },
             ),
           );
         },
@@ -1906,17 +2090,29 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return Stack(
       children: [
         Positioned.fill(
-          child: ReflowView(
-            text: text,
-            settings: settings,
-            palette: palette,
-            activeChunkStart: _speech.activeChunk?.start,
-            topPadding: 18,
-            onCreateHighlight: (selected) => showHighlightCardSheet(
-              context: context,
-              initialText: selected,
-              documentTitle: widget.title,
-              pageNumber: _page,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: _meaningWord == null ? null : _dismissWordMeaning,
+            child: ReflowView(
+              text: text,
+              settings: settings,
+              palette: palette,
+              activeChunkStart: _speech.activeChunk?.start,
+              topPadding: 18,
+              onCreateHighlight: (selected) => showHighlightCardSheet(
+                context: context,
+                initialText: selected,
+                documentTitle: widget.title,
+                pageNumber: _page,
+              ),
+              onLookupWord: (word, globalAnchor) => unawaited(
+                _lookupWordMeaning(
+                  rawSelection: word,
+                  anchor: globalAnchor,
+                  contextText: text,
+                  anchorIsGlobal: true,
+                ),
+              ),
             ),
           ),
         ),
@@ -2028,7 +2224,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                             ? null
                             : (selection) {
                                 final next = selection.first;
-                                setState(() => _reflow = next);
+                                setState(() {
+                                  _reflow = next;
+                                  _clearWordMeaningState();
+                                });
                                 if (next) _ensurePageText(_page);
                               },
                       ),

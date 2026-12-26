@@ -176,13 +176,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final _passwordController = TextEditingController();
   final _summaryUrlController = TextEditingController();
   final _summaryKeyController = TextEditingController();
+  final _geminiKeyController = TextEditingController();
 
   AppSecrets? _secrets;
   bool _showPassword = false;
   bool _showSummaryKey = false;
+  bool _showGeminiKey = false;
   bool _savingTts = false;
   bool _testingTts = false;
   bool _savingSummary = false;
+  bool _savingGemini = false;
   bool _hasPin = false;
   bool _launcherEnabled = false;
   int _cacheBytes = 0;
@@ -211,6 +214,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _passwordController.text = secrets.ttsCredentials.password;
       _summaryUrlController.text = secrets.summaryBaseUrl;
       _summaryKeyController.text = secrets.summaryApiKey;
+      _geminiKeyController.text = secrets.geminiApiKey;
     });
   }
 
@@ -222,6 +226,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _passwordController.dispose();
     _summaryUrlController.dispose();
     _summaryKeyController.dispose();
+    _geminiKeyController.dispose();
     super.dispose();
   }
 
@@ -333,6 +338,24 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _showMessage(strings['saved']);
     } finally {
       if (mounted) setState(() => _savingSummary = false);
+    }
+  }
+
+  Future<void> _saveGeminiKey() async {
+    final strings = context.strings;
+    final apiKey = _geminiKeyController.text.trim();
+    if (apiKey.isNotEmpty && RegExp(r'[\x00-\x1F\x7F\s]').hasMatch(apiKey)) {
+      _showMessage(strings['settings_gemini_key_invalid']);
+      return;
+    }
+    setState(() => _savingGemini = true);
+    try {
+      await ref.read(secureConfigStoreProvider).saveGeminiApiKey(apiKey);
+      _showMessage(strings['saved']);
+    } on FormatException {
+      _showMessage(strings['settings_gemini_key_invalid']);
+    } finally {
+      if (mounted) setState(() => _savingGemini = false);
     }
   }
 
@@ -751,6 +774,55 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       OutlinedButton(
                         onPressed: _savingSummary ? null : _saveSummary,
                         child: _savingSummary
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2.4,
+                                ),
+                              )
+                            : Text(strings['save']),
+                      ),
+                    ],
+                  ),
+                  _Section(
+                    title: strings['settings_dictionary'],
+                    icon: Icons.menu_book_rounded,
+                    children: [
+                      Text(
+                        strings['settings_dictionary_desc'],
+                        style: theme.textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: _geminiKeyController,
+                        obscureText: !_showGeminiKey,
+                        enableSuggestions: false,
+                        autocorrect: false,
+                        enableIMEPersonalizedLearning: false,
+                        textDirection: TextDirection.ltr,
+                        decoration: InputDecoration(
+                          labelText: strings['settings_gemini_key'],
+                          hintText: 'AIza...',
+                          suffixIcon: IconButton(
+                            onPressed: () => setState(
+                              () => _showGeminiKey = !_showGeminiKey,
+                            ),
+                            tooltip: _showGeminiKey
+                                ? strings['settings_hide_password']
+                                : strings['settings_show_password'],
+                            icon: Icon(
+                              _showGeminiKey
+                                  ? Icons.visibility_off_rounded
+                                  : Icons.visibility_rounded,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 18),
+                      OutlinedButton(
+                        onPressed: _savingGemini ? null : _saveGeminiKey,
+                        child: _savingGemini
                             ? const SizedBox(
                                 width: 20,
                                 height: 20,

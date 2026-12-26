@@ -18,6 +18,7 @@ class SecureConfigStore {
   static const _passwordKey = 'tts.password';
   static const _summaryBaseUrlKey = 'summary.baseUrl';
   static const _summaryApiKey = 'summary.apiKey';
+  static const _geminiApiKeyKey = 'dictionary.geminiApiKey';
   static const _settingsPinHashKey = 'settings.pinHash';
   static const _settingsPinSaltKey = 'settings.pinSalt';
   static const _pinFailedAttemptsKey = 'settings.pinFailedAttempts';
@@ -72,12 +73,14 @@ class SecureConfigStore {
       _storage.read(key: _passwordKey),
       _storage.read(key: _summaryBaseUrlKey),
       _storage.read(key: _summaryApiKey),
+      _storage.read(key: _geminiApiKeyKey),
       _storage.read(key: _settingsPinHashKey),
     ]);
 
     final baseUrl = results[0]?.trim();
     final username = results[1]?.trim();
     final password = results[2];
+    final storedGeminiKey = results[5]?.trim();
 
     return AppSecrets(
       ttsCredentials: TtsCredentials(
@@ -93,7 +96,10 @@ class SecureConfigStore {
       ),
       summaryBaseUrl: results[3] ?? '',
       summaryApiKey: results[4] ?? '',
-      settingsPinHash: results[5] ?? '',
+      geminiApiKey: (storedGeminiKey == null || storedGeminiKey.isEmpty)
+          ? AppConfig.geminiApiKey
+          : storedGeminiKey,
+      settingsPinHash: results[6] ?? '',
     );
   }
 
@@ -116,6 +122,20 @@ class SecureConfigStore {
       _storage.write(key: _summaryBaseUrlKey, value: baseUrl.trim()),
       _storage.write(key: _summaryApiKey, value: apiKey.trim()),
     ]);
+  }
+
+  Future<String> loadGeminiApiKey() async => (await load()).geminiApiKey;
+
+  Future<void> saveGeminiApiKey(String apiKey) async {
+    final trimmed = apiKey.trim();
+    if (trimmed.isEmpty) {
+      await _storage.delete(key: _geminiApiKeyKey);
+      return;
+    }
+    if (RegExp(r'[\x00-\x1F\x7F\s]').hasMatch(trimmed)) {
+      throw const FormatException('Invalid Gemini API key format');
+    }
+    await _storage.write(key: _geminiApiKeyKey, value: trimmed);
   }
 
   Future<void> setSettingsPin(String pin) => _withPinLock(() async {

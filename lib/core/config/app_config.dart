@@ -32,6 +32,12 @@ class AppConfig {
     defaultValue: 'https://api.dastresa.najino.com',
   );
 
+  /// Official Google Gemini REST API origin for optional in-reader word lookup.
+  static const String geminiBaseUrl = 'https://generativelanguage.googleapis.com';
+  static const String geminiModel = 'gemini-2.5-flash';
+  static const String geminiApiKey =
+      String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
+
   /// Default synthesis parameters from the API contract.
   static const double ttsTemperature = 0.3;
   static const double ttsEosThreshold = -2.0;
