@@ -19,17 +19,23 @@ function Add-Warning([string]$msg) {
 try {
     $dartFiles = Get-ChildItem -Path "lib" -Filter "*.dart" -Recurse
 
-    # 1. Hardcoded secret / private key detection
+    # 1. Hardcoded secret / private key / Google API key detection
     $keyMatches = Get-ChildItem -Path "lib","android" -File -Recurse |
-        Select-String -Pattern "-----BEGIN ([A-Z ]+)?PRIVATE KEY-----"
+        Select-String -Pattern "-----BEGIN ([A-Z ]+)?PRIVATE KEY-----|AIza[0-9A-Za-z_\-]{20,}|AQ\.[0-9A-Za-z_\-]{20,}"
     if ($keyMatches) {
-        Add-Failure "Private key material detected in repository files."
+        Add-Failure "Private key or hardcoded Google API key detected in repository files."
     }
 
-    # 2. Untracked / non-committed keystore & properties verification
-    $trackedSecrets = & git ls-files "android/key.properties" "*.jks" "*.keystore" ".env" ".env.*" 2>$null
+    # 2. Untracked / non-committed keystore, local defines & properties verification
+    $trackedSecrets = & git ls-files "android/key.properties" "*.jks" "*.keystore" ".env" ".env.*" "dart_defines.json" "dart_defines.*.json" "secrets.json" 2>$null
     if ($trackedSecrets) {
         Add-Failure "Secret files tracked in git: $($trackedSecrets -join ', ')"
+    }
+
+    # 2b. Verify AppConfig.geminiApiKey never hardcodes a default value
+    $appConfigSrc = Get-Content "lib/core/config/app_config.dart" -Raw
+    if ($appConfigSrc -notmatch "String\.fromEnvironment\(\s*'GEMINI_API_KEY'\s*,\s*defaultValue:\s*''\s*\)") {
+        Add-Failure "AppConfig.geminiApiKey must default to empty string via String.fromEnvironment."
     }
 
     # 3. Android Release build & R8 checks

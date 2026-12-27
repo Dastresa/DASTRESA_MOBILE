@@ -34,6 +34,7 @@ class WordMeaningOverlay extends StatelessWidget {
     required this.loading,
     this.meaning,
     this.errorCode,
+    this.usingSharedKey = false,
     required this.onClose,
     required this.onRetry,
     this.onConfigureKey,
@@ -45,6 +46,7 @@ class WordMeaningOverlay extends StatelessWidget {
   final bool loading;
   final String? meaning;
   final String? errorCode;
+  final bool usingSharedKey;
   final VoidCallback onClose;
   final VoidCallback onRetry;
   final VoidCallback? onConfigureKey;
@@ -204,7 +206,8 @@ class WordMeaningOverlay extends StatelessWidget {
                                         runSpacing: 6,
                                         children: [
                                           if ((errorCode == 'not_configured' ||
-                                                  errorCode == 'invalid_key') &&
+                                                  errorCode == 'invalid_key' ||
+                                                  errorCode == 'rate_limited') &&
                                               onConfigureKey != null)
                                             FilledButton.icon(
                                               onPressed: onConfigureKey,
@@ -219,8 +222,10 @@ class WordMeaningOverlay extends StatelessWidget {
                                                 visualDensity:
                                                     VisualDensity.compact,
                                               ),
-                                            )
-                                          else if (errorCode != 'too_long')
+                                            ),
+                                          if (errorCode != 'too_long' &&
+                                              errorCode != 'not_configured' &&
+                                              errorCode != 'invalid_key')
                                             OutlinedButton.icon(
                                               onPressed: onRetry,
                                               icon: const Icon(
@@ -266,6 +271,30 @@ class WordMeaningOverlay extends StatelessWidget {
                                           color: palette.mutedText,
                                         ),
                                       ),
+                                      if (usingSharedKey &&
+                                          onConfigureKey != null) ...[
+                                        const SizedBox(height: 4),
+                                        InkWell(
+                                          onTap: onConfigureKey,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          child: Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              vertical: 3,
+                                            ),
+                                            child: Text(
+                                              strings[
+                                                  'word_meaning_shared_badge'],
+                                              style: TextStyle(
+                                                fontFamily: 'Vazirmatn',
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                                color: palette.accent,
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                       ),
@@ -324,13 +353,63 @@ Future<bool> showGeminiApiKeyDialog(
   BuildContext context, {
   required SecureConfigStore store,
 }) async {
-  final existing = await store.loadGeminiApiKey();
+  final existing = await store.loadUserGeminiApiKey();
   if (!context.mounted) return false;
   final saved = await showDialog<bool>(
     context: context,
     builder: (_) => _GeminiKeyDialog(store: store, initialKey: existing),
   );
   return saved == true;
+}
+
+enum FreeDictionaryNoticeChoice { usePersonalKey, continueFree, cancel }
+
+/// Explains free-tier quota limits before the first translation/word lookup
+/// when no personal API key has been saved yet.
+Future<FreeDictionaryNoticeChoice> showFreeDictionaryNoticeDialog(
+  BuildContext context, {
+  required bool hasSharedKey,
+}) async {
+  final strings = context.strings;
+  final choice = await showDialog<FreeDictionaryNoticeChoice>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      icon: const Icon(Icons.key_rounded),
+      title: Text(strings['word_meaning_notice_title']),
+      content: Text(
+        hasSharedKey
+            ? strings['word_meaning_notice_body']
+            : strings['word_meaning_notice_no_key_body'],
+        style: Theme.of(dialogContext).textTheme.bodyMedium?.copyWith(
+          height: 1.65,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(
+            dialogContext,
+            hasSharedKey
+                ? FreeDictionaryNoticeChoice.continueFree
+                : FreeDictionaryNoticeChoice.cancel,
+          ),
+          child: Text(
+            hasSharedKey
+                ? strings['word_meaning_notice_continue']
+                : strings['cancel'],
+          ),
+        ),
+        FilledButton.icon(
+          onPressed: () => Navigator.pop(
+            dialogContext,
+            FreeDictionaryNoticeChoice.usePersonalKey,
+          ),
+          icon: const Icon(Icons.vpn_key_outlined),
+          label: Text(strings['word_meaning_notice_set_key']),
+        ),
+      ],
+    ),
+  );
+  return choice ?? FreeDictionaryNoticeChoice.cancel;
 }
 
 class _GeminiKeyDialog extends StatefulWidget {
@@ -415,7 +494,7 @@ class _GeminiKeyDialogState extends State<_GeminiKeyDialog> {
               textDirection: TextDirection.ltr,
               decoration: InputDecoration(
                 labelText: strings['settings_gemini_key'],
-                hintText: 'AIza...',
+                hintText: 'AIza... / AQ....',
                 errorText: _error,
                 suffixIcon: IconButton(
                   onPressed: () => setState(() => _obscure = !_obscure),

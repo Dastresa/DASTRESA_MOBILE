@@ -126,6 +126,16 @@ class SecureConfigStore {
 
   Future<String> loadGeminiApiKey() async => (await load()).geminiApiKey;
 
+  /// Reads only the user's personal Gemini API key saved in secure storage,
+  /// never exposing a build-time shared fallback key in editable UI fields.
+  Future<String> loadUserGeminiApiKey() async =>
+      (await _storage.read(key: _geminiApiKeyKey))?.trim() ?? '';
+
+  Future<bool> hasUserGeminiApiKey() async =>
+      (await loadUserGeminiApiKey()).isNotEmpty;
+
+  bool hasSharedGeminiApiKey() => AppConfig.geminiApiKey.trim().isNotEmpty;
+
   Future<void> saveGeminiApiKey(String apiKey) async {
     final trimmed = apiKey.trim();
     if (trimmed.isEmpty) {

@@ -106,6 +106,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   String _meaningContext = '';
   Offset? _meaningAnchor;
   bool _meaningLoading = false;
+  bool _meaningUsesSharedKey = false;
   String? _meaningText;
   String? _meaningErrorCode;
 
@@ -1890,6 +1891,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               loading: _meaningLoading,
               meaning: _meaningText,
               errorCode: _meaningErrorCode,
+              usingSharedKey: _meaningUsesSharedKey,
               onClose: _dismissWordMeaning,
               onRetry: () {
                 final word = _meaningWord;
@@ -1916,6 +1918,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _meaningContext = '';
     _meaningAnchor = null;
     _meaningLoading = false;
+    _meaningUsesSharedKey = false;
     _meaningText = null;
     _meaningErrorCode = null;
   }
@@ -1933,6 +1936,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   }) async {
     final cleanedWord = rawSelection.replaceAll(RegExp(r'\s+'), ' ').trim();
     if (cleanedWord.isEmpty) return;
+
+    final store = ref.read(secureConfigStoreProvider);
+    var hasUserKey = await store.hasUserGeminiApiKey();
+    final hasSharedKey = store.hasSharedGeminiApiKey();
+    if (!mounted) return;
+
+    final settings = ref.read(settingsControllerProvider);
+    if (!hasUserKey && !settings.acknowledgedDictionaryNotice) {
+      final choice = await showFreeDictionaryNoticeDialog(
+        context,
+        hasSharedKey: hasSharedKey,
+      );
+      if (!mounted) return;
+      if (choice == FreeDictionaryNoticeChoice.cancel) return;
+      if (choice == FreeDictionaryNoticeChoice.usePersonalKey) {
+        final saved = await showGeminiApiKeyDialog(context, store: store);
+        if (!mounted || !saved) return;
+        hasUserKey = await store.hasUserGeminiApiKey();
+        if (!mounted) return;
+      } else {
+        await ref
+            .read(settingsControllerProvider.notifier)
+            .patch((s) => s.copyWith(acknowledgedDictionaryNotice: true));
+        if (!mounted) return;
+      }
+    }
 
     var localAnchor = anchor;
     if (anchorIsGlobal) {
@@ -1953,6 +1982,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       _meaningContext = snippet;
       _meaningAnchor = localAnchor;
       _meaningLoading = true;
+      _meaningUsesSharedKey = !hasUserKey && hasSharedKey;
       _meaningText = null;
       _meaningErrorCode = null;
     });

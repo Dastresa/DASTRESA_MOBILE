@@ -98,6 +98,7 @@ class AppSettings {
     this.rulerHeightFraction = 0.12,
     this.autoAdvancePages = true,
     this.ttsPreload = true,
+    this.acknowledgedDictionaryNotice = false,
     this.contacts = const [],
     this.recentDocuments = const [],
   });
@@ -116,6 +117,7 @@ class AppSettings {
   final double rulerHeightFraction;
   final bool autoAdvancePages;
   final bool ttsPreload;
+  final bool acknowledgedDictionaryNotice;
   final List<QuickContact> contacts;
   final List<RecentDocument> recentDocuments;
 
@@ -137,6 +139,7 @@ class AppSettings {
     double? rulerHeightFraction,
     bool? autoAdvancePages,
     bool? ttsPreload,
+    bool? acknowledgedDictionaryNotice,
     List<QuickContact>? contacts,
     List<RecentDocument>? recentDocuments,
   }) {
@@ -155,6 +158,8 @@ class AppSettings {
       rulerHeightFraction: rulerHeightFraction ?? this.rulerHeightFraction,
       autoAdvancePages: autoAdvancePages ?? this.autoAdvancePages,
       ttsPreload: ttsPreload ?? this.ttsPreload,
+      acknowledgedDictionaryNotice:
+          acknowledgedDictionaryNotice ?? this.acknowledgedDictionaryNotice,
       contacts: contacts ?? this.contacts,
       recentDocuments: recentDocuments ?? this.recentDocuments,
     );
@@ -175,6 +180,7 @@ class AppSettings {
         'rulerHeightFraction': rulerHeightFraction,
         'autoAdvancePages': autoAdvancePages,
         'ttsPreload': ttsPreload,
+        'acknowledgedDictionaryNotice': acknowledgedDictionaryNotice,
         'contacts': contacts.map((c) => c.toJson()).toList(),
         'recentDocuments': recentDocuments.map((d) => d.toJson()).toList(),
       };
@@ -201,6 +207,8 @@ class AppSettings {
           (json['rulerHeightFraction'] as num?)?.toDouble() ?? 0.12,
       autoAdvancePages: json['autoAdvancePages'] as bool? ?? true,
       ttsPreload: json['ttsPreload'] as bool? ?? true,
+      acknowledgedDictionaryNotice:
+          json['acknowledgedDictionaryNotice'] as bool? ?? false,
       contacts: ((json['contacts'] as List?) ?? const [])
           .whereType<Map>()
           .map((e) => QuickContact.fromJson(e.cast<String, dynamic>()))

@@ -203,15 +203,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final cache = ref.read(ttsCacheProvider);
     final results = await Future.wait<Object>([
       store.load(),
+      store.loadUserGeminiApiKey(),
       store.hasSettingsPin(),
       AndroidLauncherService.isEnabled(),
       cache.totalBytes(),
     ]);
     if (!mounted) return;
     final secrets = results[0] as AppSecrets;
-    final hasPin = results[1] as bool;
-    final launcherEnabled = results[2] as bool;
-    final cacheBytes = results[3] as int;
+    final userGeminiKey = results[1] as String;
+    final hasPin = results[2] as bool;
+    final launcherEnabled = results[3] as bool;
+    final cacheBytes = results[4] as int;
     setState(() {
       _secrets = secrets;
       _hasPin = hasPin;
@@ -222,7 +224,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _passwordController.text = secrets.ttsCredentials.password;
       _summaryUrlController.text = secrets.summaryBaseUrl;
       _summaryKeyController.text = secrets.summaryApiKey;
-      _geminiKeyController.text = secrets.geminiApiKey;
+      _geminiKeyController.text = userGeminiKey;
     });
   }
 
@@ -759,7 +761,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             textDirection: TextDirection.ltr,
             decoration: InputDecoration(
               labelText: strings['settings_gemini_key'],
-              hintText: 'AIza...',
+              hintText: 'AIza... / AQ....',
               suffixIcon: IconButton(
                 onPressed: () =>
                     setState(() => _showGeminiKey = !_showGeminiKey),
