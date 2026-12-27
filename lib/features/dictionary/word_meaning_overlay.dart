@@ -69,6 +69,11 @@ class WordMeaningOverlay extends StatelessWidget {
     final meaningRtl =
         meaningText.isEmpty ? wordRtl : isMostlyRtl(meaningText);
 
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final motionDuration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 180);
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final maxWidth = constraints.maxWidth;
@@ -146,122 +151,146 @@ class WordMeaningOverlay extends StatelessWidget {
                         end: 4,
                         top: 4,
                       ),
-                      child: loading
-                          ? Row(
-                              children: [
-                                SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2.2,
-                                    color: palette.accent,
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Text(
-                                    strings['word_meaning_loading'],
-                                    style: TextStyle(
-                                      fontFamily: 'Vazirmatn',
-                                      fontSize: 14,
-                                      color: palette.mutedText,
+                      child: AnimatedSwitcher(
+                        duration: motionDuration,
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        child: loading
+                            ? Row(
+                                key: const ValueKey('loading'),
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: palette.accent,
                                     ),
                                   ),
-                                ),
-                              ],
-                            )
-                          : errorCode != null
-                              ? Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Text(
-                                      _errorMessage(strings, errorCode!),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Text(
+                                      strings['word_meaning_loading'],
                                       style: TextStyle(
                                         fontFamily: 'Vazirmatn',
                                         fontSize: 14,
-                                        height: 1.55,
-                                        color: errorCode == 'not_configured'
-                                            ? palette.text
-                                            : theme.colorScheme.error,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 10),
-                                    Wrap(
-                                      spacing: 8,
-                                      runSpacing: 6,
-                                      children: [
-                                        if ((errorCode == 'not_configured' ||
-                                                errorCode == 'invalid_key') &&
-                                            onConfigureKey != null)
-                                          FilledButton.icon(
-                                            onPressed: onConfigureKey,
-                                            icon: const Icon(
-                                              Icons.vpn_key_rounded,
-                                              size: 16,
-                                            ),
-                                            label: Text(
-                                              strings['word_meaning_set_key'],
-                                            ),
-                                            style: FilledButton.styleFrom(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                            ),
-                                          )
-                                        else if (errorCode != 'too_long')
-                                          OutlinedButton.icon(
-                                            onPressed: onRetry,
-                                            icon: const Icon(
-                                              Icons.refresh_rounded,
-                                              size: 16,
-                                            ),
-                                            label: Text(strings['retry']),
-                                            style: OutlinedButton.styleFrom(
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                  ],
-                                )
-                              : Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    Directionality(
-                                      textDirection: meaningRtl
-                                          ? TextDirection.rtl
-                                          : TextDirection.ltr,
-                                      child: SelectableText(
-                                        meaningText,
-                                        style: TextStyle(
-                                          fontFamily: 'Vazirmatn',
-                                          fontSize: 15,
-                                          height: 1.7,
-                                          color: palette.text,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      strings['word_meaning_title'],
-                                      style: TextStyle(
-                                        fontFamily: 'Vazirmatn',
-                                        fontSize: 11,
                                         color: palette.mutedText,
                                       ),
                                     ),
-                                  ],
-                                ),
+                                  ),
+                                ],
+                              )
+                            : errorCode != null
+                                ? Column(
+                                    key: ValueKey('error:$errorCode'),
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        _errorMessage(strings, errorCode!),
+                                        style: TextStyle(
+                                          fontFamily: 'Vazirmatn',
+                                          fontSize: 14,
+                                          height: 1.55,
+                                          color: errorCode == 'not_configured'
+                                              ? palette.text
+                                              : theme.colorScheme.error,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 10),
+                                      Wrap(
+                                        spacing: 8,
+                                        runSpacing: 6,
+                                        children: [
+                                          if ((errorCode == 'not_configured' ||
+                                                  errorCode == 'invalid_key') &&
+                                              onConfigureKey != null)
+                                            FilledButton.icon(
+                                              onPressed: onConfigureKey,
+                                              icon: const Icon(
+                                                Icons.vpn_key_rounded,
+                                                size: 16,
+                                              ),
+                                              label: Text(
+                                                strings['word_meaning_set_key'],
+                                              ),
+                                              style: FilledButton.styleFrom(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                              ),
+                                            )
+                                          else if (errorCode != 'too_long')
+                                            OutlinedButton.icon(
+                                              onPressed: onRetry,
+                                              icon: const Icon(
+                                                Icons.refresh_rounded,
+                                                size: 16,
+                                              ),
+                                              label: Text(strings['retry']),
+                                              style: OutlinedButton.styleFrom(
+                                                visualDensity:
+                                                    VisualDensity.compact,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ],
+                                  )
+                                : Column(
+                                    key: ValueKey('result:$word'),
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Directionality(
+                                        textDirection: meaningRtl
+                                            ? TextDirection.rtl
+                                            : TextDirection.ltr,
+                                        child: SelectableText(
+                                          meaningText,
+                                          style: TextStyle(
+                                            fontFamily: 'Vazirmatn',
+                                            fontSize: 15,
+                                            height: 1.7,
+                                            color: palette.text,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        strings['word_meaning_title'],
+                                        style: TextStyle(
+                                          fontFamily: 'Vazirmatn',
+                                          fontSize: 11,
+                                          color: palette.mutedText,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                      ),
                     ),
                   ),
                 ),
               ],
             ),
           ),
+        );
+
+        final animatedCard = TweenAnimationBuilder<double>(
+          duration: motionDuration,
+          curve: Curves.easeOutCubic,
+          tween: Tween(begin: reduceMotion ? 1.0 : 0.0, end: 1.0),
+          builder: (context, t, child) => Opacity(
+            opacity: t,
+            child: Transform.scale(
+              scale: 0.96 + (0.04 * t),
+              alignment:
+                  placeBelow ? Alignment.topCenter : Alignment.bottomCenter,
+              child: child,
+            ),
+          ),
+          child: card,
         );
 
         return Stack(
@@ -272,7 +301,7 @@ class WordMeaningOverlay extends StatelessWidget {
                 top: (anchor.dy + 16.0)
                     .clamp(12.0, math.max(12.0, maxHeight - 160.0))
                     .toDouble(),
-                child: card,
+                child: animatedCard,
               )
             else
               Positioned(
@@ -280,7 +309,7 @@ class WordMeaningOverlay extends StatelessWidget {
                 bottom: (maxHeight - anchor.dy + 14.0)
                     .clamp(12.0, math.max(12.0, maxHeight - 90.0))
                     .toDouble(),
-                child: card,
+                child: animatedCard,
               ),
           ],
         );

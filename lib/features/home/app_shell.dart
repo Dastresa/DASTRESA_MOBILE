@@ -56,7 +56,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     required bool showMenuButton,
   }) {
     final menuCallback = showMenuButton ? _openDrawer : null;
-    final Widget stack = IndexedStack(
+    final Widget stack = _FadeIndexedStack(
       index: _index,
       children: [
         HomeScreen(
@@ -410,6 +410,63 @@ class _SidebarDestinationTile extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Preserves lazy tab state via [IndexedStack] while adding a brief 180ms
+/// Material 3 crossfade unless Reduce Motion is enabled.
+class _FadeIndexedStack extends StatefulWidget {
+  const _FadeIndexedStack({
+    required this.index,
+    required this.children,
+  });
+
+  final int index;
+  final List<Widget> children;
+
+  @override
+  State<_FadeIndexedStack> createState() => _FadeIndexedStackState();
+}
+
+class _FadeIndexedStackState extends State<_FadeIndexedStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+    value: 1.0,
+  );
+  late final Animation<double> _opacity = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  ).drive(Tween<double>(begin: 0.78, end: 1.0));
+
+  @override
+  void didUpdateWidget(covariant _FadeIndexedStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index != oldWidget.index) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: IndexedStack(
+        index: widget.index,
+        children: widget.children,
       ),
     );
   }

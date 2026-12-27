@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:developer' show TimelineTask;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show compute;
@@ -60,8 +61,12 @@ enum _ReaderMenuAction {
   focusMode,
 }
 
-class _ReaderScreenState extends ConsumerState<ReaderScreen> {
+class _ReaderScreenState extends ConsumerState<ReaderScreen>
+    with WidgetsBindingObserver {
   final PdfViewerController _pdfController = PdfViewerController();
+  final PdfImageCacheBudget _pdfImageBudget = PdfImageCacheBudget(
+    maximumBytes: 40 * 1024 * 1024,
+  );
   final Map<int, String> _pageTexts = {};
   final Map<int, PdfPageRawText> _rawPageTexts = {};
   final Set<int> _extracting = {};
@@ -160,8 +165,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (document == null || page < 1 || page > document.pages.length) {
       return null;
     }
-    final cached = _ocrCache[page];
+    final cached = _ocrCache.remove(page);
     if (cached != null) {
+      _ocrCache[page] = cached;
       if (selectAt != null) _applyOcrWordSelection(page, selectAt, cached);
       return cached;
     }
@@ -196,6 +202,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Future<ParsedOcr?> _runPageOcr(PdfDocument document, int page) async {
+    final task = TimelineTask()..start('Dastresa.pageOcr');
     try {
       final parsed = await extractPageOcr(
         document.pages[page - 1],
@@ -205,8 +212,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       if (parsed == null || !mounted || !identical(document, _document)) {
         return null;
       }
+      _ocrCache.remove(page);
       _ocrCache[page] = parsed;
-      while (_ocrCache.length > 6) {
+      while (_ocrCache.length > 4) {
         _ocrCache.remove(_ocrCache.keys.first);
       }
       _ocrFailedPages.remove(page);
@@ -217,6 +225,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       }
       return null;
     } finally {
+      task.finish();
       if (identical(document, _document)) {
         _ocrJobs.remove(page);
         if (mounted) setState(() {});
@@ -808,6 +817,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _updateMemoryBudgetForDisplay();
     _page = widget.initialPage < 1 ? 1 : widget.initialPage;
     _pdfController.addListener(_handleViewerPageChanged);
 
@@ -818,15 +829,41 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _openDocument();
   }
 
+  void _updateMemoryBudgetForDisplay() {
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) return;
+    final size = views.first.physicalSize;
+    final frameBytes = (size.width * size.height * 4).round();
+    if (frameBytes > 0) {
+      // Hold roughly four viewport frames cleanly capped between 24 MB and 48 MB.
+      final budget = (frameBytes * 4).clamp(24 * 1024 * 1024, 48 * 1024 * 1024);
+      _pdfImageBudget.maximumBytes = budget;
+    }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _pdfImageBudget.clear();
+    PaintingBinding.instance.imageCache.clear();
+    _pageTexts.removeWhere((page, _) => page != _page);
+    _rawPageTexts.removeWhere((page, _) => page != _page);
+    _ocrCache.removeWhere((page, _) => page != _page);
+  }
+
   Future<void> _openDocument() async {
+    final task = TimelineTask()..start('Dastresa.openPdfDocument');
     setState(() {
       _loading = true;
       _error = null;
     });
 
     final validation = await PdfFileGuard.validateLocalFile(widget.path);
-    if (!mounted) return;
+    if (!mounted) {
+      task.finish();
+      return;
+    }
     if (!validation.isValid) {
+      task.finish();
       setState(() {
         _loading = false;
         _error = context.strings['home_file_missing'];
@@ -884,6 +921,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         _loading = false;
         _error = context.strings['reader_open_failed'];
       });
+    } finally {
+      task.finish();
     }
   }
 
@@ -903,12 +942,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
     _pageTextTimer?.cancel();
     _inspectTimer?.cancel();
     _rulerFraction.dispose();
     _speechSubscription?.cancel();
     _pdfController.removeListener(_handleViewerPageChanged);
+    _pdfImageBudget.dispose();
+    _pageTexts.clear();
+    _rawPageTexts.clear();
+    _ocrCache.clear();
     _document?.dispose();
     _speechEngine.stop();
     super.dispose();
@@ -1023,8 +1067,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Future<String> _ensurePageText(int page) async {
-    final cached = _pageTexts[page];
-    if (cached != null) return cached;
+    final cached = _pageTexts.remove(page);
+    if (cached != null) {
+      _pageTexts[page] = cached;
+      return cached;
+    }
     final document = _document;
     if (document == null || page < 1 || page > _pageCount) return '';
 
@@ -1036,6 +1083,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       return _pageTexts[page] ?? '';
     }
 
+    final task = TimelineTask()..start('Dastresa.extractPageText');
     setState(() => _extracting.add(page));
     try {
       final raw = await _loadRawPageText(document, _rawPageTexts, page);
@@ -1051,9 +1099,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       }
       if (!mounted) return text;
       setState(() {
+        _pageTexts.remove(page);
         _pageTexts[page] = text;
         _extracting.remove(page);
-        if (_pageTexts.length > 12) {
+        while (_pageTexts.length > 8) {
           _pageTexts.remove(_pageTexts.keys.first);
         }
       });
@@ -1064,6 +1113,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         _showMessage(context.strings['reader_extract_failed']);
       }
       return '';
+    } finally {
+      task.finish();
     }
   }
 
@@ -1356,45 +1407,50 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (!mounted) return;
     final fa = ref.read(settingsControllerProvider).language == AppLanguage.fa;
     bool shareQuote = false;
+    final orderedQuotes = quotes.reversed.toList(growable: false);
     final selected = await showModalBottomSheet<RegionQuote>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: ListView(
+        child: ListView.builder(
           shrinkWrap: true,
-          children: [
-            ListTile(
-              title: Text(fa ? 'نقل‌قول‌های ذخیره‌شده' : 'Saved quotes'),
-            ),
-            if (quotes.isEmpty)
-              ListTile(
+          itemCount: orderedQuotes.isEmpty ? 2 : orderedQuotes.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return ListTile(
+                title: Text(fa ? 'نقل‌قول‌های ذخیره‌شده' : 'Saved quotes'),
+              );
+            }
+            if (orderedQuotes.isEmpty) {
+              return ListTile(
                 title: Text(fa ? 'نقل‌قولی ذخیره نشده است' : 'No saved quotes'),
+              );
+            }
+            final quote = orderedQuotes[index - 1];
+            return ListTile(
+              title: Text(
+                quote.text,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
               ),
-            for (final quote in quotes.reversed)
-              ListTile(
-                title: Text(
-                  quote.text,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  fa
-                      ? 'صفحه ${toPersianDigits("${quote.page}")}'
-                      : 'Page ${quote.page}',
-                ),
-                trailing: IconButton(
-                  tooltip: fa
-                      ? 'ساخت و اشتراک تصویر'
-                      : 'Create and share image',
-                  icon: const Icon(Icons.share_rounded),
-                  onPressed: () {
-                    shareQuote = true;
-                    Navigator.pop(ctx, quote);
-                  },
-                ),
-                onTap: () => Navigator.pop(ctx, quote),
+              subtitle: Text(
+                fa
+                    ? 'صفحه ${toPersianDigits("${quote.page}")}'
+                    : 'Page ${quote.page}',
               ),
-          ],
+              trailing: IconButton(
+                tooltip: fa
+                    ? 'ساخت و اشتراک تصویر'
+                    : 'Create and share image',
+                icon: const Icon(Icons.share_rounded),
+                onPressed: () {
+                  shareQuote = true;
+                  Navigator.pop(ctx, quote);
+                },
+              ),
+              onTap: () => Navigator.pop(ctx, quote),
+            );
+          },
         ),
       ),
     );
@@ -1612,23 +1668,40 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       body: Stack(
         children: [
           Positioned.fill(child: _buildContent(settings, palette, strings)),
-          if (!_chromeVisible)
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 8,
-              right: 12,
-              child: SafeArea(
-                child: IconButton.filledTonal(
-                  onPressed: () => setState(() => _chromeVisible = true),
-                  tooltip: strings['reader_menu'],
-                  icon: const Icon(Icons.visibility_rounded),
-                ),
-              ),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 8,
+            right: 12,
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              child: !_chromeVisible
+                  ? SafeArea(
+                      key: const ValueKey('restore_chrome'),
+                      child: IconButton.filledTonal(
+                        onPressed: () => setState(() => _chromeVisible = true),
+                        tooltip: strings['reader_menu'],
+                        icon: const Icon(Icons.visibility_rounded),
+                      ),
+                    )
+                  : const SizedBox.shrink(key: ValueKey('chrome_shown')),
             ),
+          ),
         ],
       ),
-      bottomNavigationBar: _chromeVisible && !_loading && _error == null
-          ? _buildBottomBar(settings, palette, strings, fa)
-          : null,
+      bottomNavigationBar: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: _chromeVisible && !_loading && _error == null
+            ? KeyedSubtree(
+                key: const ValueKey('bottom_bar'),
+                child: _buildBottomBar(settings, palette, strings, fa),
+              )
+            : const SizedBox.shrink(key: ValueKey('no_bottom_bar')),
+      ),
     );
   }
 
@@ -1944,6 +2017,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       params: PdfViewerParams(
         backgroundColor: palette.background,
         layoutStrategy: const SequentialPagesLayout(margin: 10),
+        imageCacheBudget: _pdfImageBudget,
+        maxImageBytesCachedOnMemory: _pdfImageBudget.maximumBytes,
+        limitRenderingCache: true,
+        horizontalCacheExtent: 0.5,
+        verticalCacheExtent: 0.65,
+        behaviorControlParams: const PdfViewerBehaviorControlParams(
+          trailingPageLoadingDelay: Duration(milliseconds: 140),
+          pageImageCachingDelay: Duration(milliseconds: 40),
+        ),
         panEnabled: _ocrSelection == null,
         // Word expansion selects through the public delegate, which does not
         // pass a pointer kind; keep the mobile context menu automatic.
@@ -2368,8 +2450,11 @@ Future<PdfPageRawText?> _loadRawPageText(
   Map<int, PdfPageRawText> rawCache,
   int pageNumber,
 ) async {
-  final cached = rawCache[pageNumber];
-  if (cached != null) return cached;
+  final cached = rawCache.remove(pageNumber);
+  if (cached != null) {
+    rawCache[pageNumber] = cached;
+    return cached;
+  }
   if (document == null ||
       pageNumber < 1 ||
       pageNumber > document.pages.length) {
@@ -2377,7 +2462,12 @@ Future<PdfPageRawText?> _loadRawPageText(
   }
   final page = await document.pages[pageNumber - 1].ensureLoaded();
   final raw = await page.loadText();
-  if (raw != null) rawCache[pageNumber] = raw;
+  if (raw != null) {
+    rawCache[pageNumber] = raw;
+    while (rawCache.length > 6) {
+      rawCache.remove(rawCache.keys.first);
+    }
+  }
   return raw;
 }
 

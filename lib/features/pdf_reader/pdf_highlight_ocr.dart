@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
@@ -57,7 +58,10 @@ Future<ParsedOcr?> extractPageOcr(
     if (hocr == null || hocr.isEmpty) {
       throw StateError('OCR returned no hOCR output');
     }
-    return parseHocr(hocr, width, height);
+    return await compute(
+      _parseHocrWorker,
+      (hocr: hocr, width: width, height: height),
+    );
   } finally {
     if (tempDir != null) {
       try {
@@ -68,6 +72,9 @@ Future<ParsedOcr?> extractPageOcr(
     }
   }
 }
+
+ParsedOcr _parseHocrWorker(({String hocr, int width, int height}) args) =>
+    parseHocr(args.hocr, args.width, args.height);
 
 Future<Uint8List> _encodePng(PdfImage image) async {
   try {
