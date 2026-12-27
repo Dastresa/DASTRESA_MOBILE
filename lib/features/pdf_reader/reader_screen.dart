@@ -3,9 +3,10 @@ import 'dart:developer' show TimelineTask;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show compute;
-import 'package:material_ui/material_ui.dart';
 import 'package:flutter/semantics.dart';
+import 'package:flutter/services.dart' show SystemChrome, SystemUiMode;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../../app/localization/app_strings.dart';
@@ -78,6 +79,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   Timer? _saveTimer;
   Timer? _pageTextTimer;
   Timer? _inspectTimer;
+  Timer? _hintDismissTimer;
+  int? _hintTimerPage;
 
   int _page = 1;
   int _pageCount = 0;
@@ -129,9 +132,40 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     }
   }
 
+  void _scheduleHintDismiss(int page) {
+    if (_dismissedHints.contains(page) || !_pageKinds.containsKey(page)) return;
+    if (_hintTimerPage == page && _hintDismissTimer?.isActive == true) return;
+    _hintDismissTimer?.cancel();
+    _hintTimerPage = page;
+    _hintDismissTimer = Timer(const Duration(seconds: 10), () {
+      if (!mounted) return;
+      if (_dismissedHints.contains(page)) return;
+      setState(() => _dismissedHints.add(page));
+    });
+  }
+
+  void _setChromeVisible(bool visible) {
+    if (_chromeVisible == visible) return;
+    setState(() => _chromeVisible = visible);
+    if (visible) {
+      _scheduleHintDismiss(_page);
+    } else {
+      _hintDismissTimer?.cancel();
+    }
+    unawaited(
+      SystemChrome.setEnabledSystemUIMode(
+        visible ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky,
+      ),
+    );
+  }
+
   void _scheduleInspectPage(int number) {
     _inspectTimer?.cancel();
-    if (_reflow || _pageKinds.containsKey(number)) return;
+    if (_reflow) return;
+    if (_pageKinds.containsKey(number)) {
+      _scheduleHintDismiss(number);
+      return;
+    }
     _inspectTimer = Timer(const Duration(milliseconds: 220), () {
       if (!mounted || _reflow || number != _page) return;
       unawaited(_inspectPage(number));
@@ -156,6 +190,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       _checkingKinds.remove(number);
       _pageKinds[number] = kind;
     });
+    if (number == _page) {
+      _scheduleHintDismiss(number);
+    }
   }
 
   Future<ParsedOcr?> _ensurePageOcr(
@@ -1004,6 +1041,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     _saveTimer?.cancel();
     _pageTextTimer?.cancel();
     _inspectTimer?.cancel();
+    _hintDismissTimer?.cancel();
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
     _rulerFraction.dispose();
     _speechSubscription?.cancel();
     _pdfController.removeListener(_handleViewerPageChanged);
@@ -1567,7 +1606,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         await _showSummary(rest: true);
         return;
       case _ReaderMenuAction.focusMode:
-        setState(() => _chromeVisible = false);
+        _setChromeVisible(false);
         return;
     }
   }
@@ -1715,10 +1754,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                       value: _ReaderMenuAction.focusMode,
                       child: ListTile(
                         leading: const Icon(Icons.fullscreen_rounded),
-                        title: Text(strings['reader_menu']),
+                        title: Text(strings['reader_fullscreen']),
                       ),
                     ),
                   ],
+                ),
+                IconButton(
+                  onPressed: () => _setChromeVisible(false),
+                  tooltip: strings['reader_fullscreen'],
+                  icon: const Icon(Icons.fullscreen_rounded),
                 ),
               ],
             )
@@ -1727,7 +1771,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         children: [
           Positioned.fill(child: _buildContent(settings, palette, strings)),
           Positioned(
-            top: MediaQuery.paddingOf(context).top + 8,
+            top: 10,
             right: 12,
             child: AnimatedSwitcher(
               duration: MediaQuery.disableAnimationsOf(context)
@@ -1737,9 +1781,14 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                   ? SafeArea(
                       key: const ValueKey('restore_chrome'),
                       child: IconButton.filledTonal(
-                        onPressed: () => setState(() => _chromeVisible = true),
-                        tooltip: strings['reader_menu'],
-                        icon: const Icon(Icons.visibility_rounded),
+                        onPressed: () => _setChromeVisible(true),
+                        tooltip: strings['reader_exit_fullscreen'],
+                        style: IconButton.styleFrom(
+                          backgroundColor:
+                              palette.surface.withValues(alpha: 0.78),
+                          side: BorderSide(color: palette.divider, width: 1.1),
+                        ),
+                        icon: const Icon(Icons.fullscreen_exit_rounded),
                       ),
                     )
                   : const SizedBox.shrink(key: ValueKey('chrome_shown')),
@@ -1814,16 +1863,25 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               ? _buildReflow(settings, palette, strings)
               : _buildPdf(settings, palette),
         ),
-        if (_chromeVisible &&
-            !_reflow &&
-            _pageKinds.containsKey(_page) &&
-            !_dismissedHints.contains(_page))
-          Positioned(
-            top: 8,
-            left: 12,
-            right: 12,
-            child: _pageHint(settings.isRtl),
+        Positioned(
+          top: 8,
+          left: 12,
+          right: 12,
+          child: AnimatedSwitcher(
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            child: (_chromeVisible &&
+                    !_reflow &&
+                    _pageKinds.containsKey(_page) &&
+                    !_dismissedHints.contains(_page))
+                ? KeyedSubtree(
+                    key: ValueKey('page_hint_$_page'),
+                    child: _pageHint(settings.isRtl),
+                  )
+                : const SizedBox.shrink(key: ValueKey('page_hint_hidden')),
           ),
+        ),
         if (settings.showReadingRuler)
           Positioned.fill(
             child: RepaintBoundary(
@@ -1842,7 +1900,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
           Positioned(
             left: 16,
             right: 16,
-            bottom: 20,
+            bottom: 14,
             child: SafeArea(
               top: false,
               child: Row(
@@ -1852,21 +1910,21 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
                     onPressed: _page > 1 ? () => _jumpToPage(_page - 1) : null,
                     tooltip: strings['reader_prev'],
                     style: IconButton.styleFrom(
-                      minimumSize: const Size(52, 52),
-                      backgroundColor: palette.surface.withValues(alpha: 0.88),
-                      side: BorderSide(color: palette.divider, width: 1.2),
+                      minimumSize: const Size(48, 48),
+                      backgroundColor: palette.surface.withValues(alpha: 0.78),
+                      side: BorderSide(color: palette.divider, width: 1.1),
                     ),
-                    icon: const Icon(Icons.navigate_before_rounded, size: 30),
+                    icon: const Icon(Icons.navigate_before_rounded, size: 28),
                   ),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 14,
-                      vertical: 8,
+                      vertical: 7,
                     ),
                     decoration: BoxDecoration(
-                      color: palette.surface.withValues(alpha: 0.88),
+                      color: palette.surface.withValues(alpha: 0.78),
                       borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: palette.divider, width: 1.2),
+                      border: Border.all(color: palette.divider, width: 1.1),
                     ),
                     child: Text(
                       settings.language == AppLanguage.fa
@@ -2165,7 +2223,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
       controller: _pdfController,
       params: PdfViewerParams(
         backgroundColor: palette.background,
-        layoutStrategy: const SequentialPagesLayout(margin: 10),
+        layoutStrategy: SequentialPagesLayout(
+          margin: (!_chromeVisible && !_reflow) ? 0 : 10,
+        ),
         imageCacheBudget: _pdfImageBudget,
         maxImageBytesCachedOnMemory: _pdfImageBudget.maximumBytes,
         limitRenderingCache: true,
