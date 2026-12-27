@@ -106,19 +106,19 @@ class PdfFileGuard {
     }
 
     try {
-      final entityType = FileSystemEntity.typeSync(path, followLinks: false);
+      final entityType = await FileSystemEntity.type(path, followLinks: false);
       if (entityType == FileSystemEntityType.notFound) {
         return PdfFileValidationResult.invalid(title);
       }
 
       final file = File(path);
-      final resolvedPath = file.resolveSymbolicLinksSync();
+      final resolvedPath = await file.resolveSymbolicLinks();
       if (isRestrictedInternalPath(resolvedPath)) {
         return PdfFileValidationResult.invalid(title);
       }
 
       final resolvedFile = File(resolvedPath);
-      final stat = resolvedFile.statSync();
+      final stat = await resolvedFile.stat();
       if (stat.type != FileSystemEntityType.file ||
           stat.size <= 8 ||
           stat.size > maxPdfFileBytes) {
