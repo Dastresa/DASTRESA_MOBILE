@@ -212,6 +212,8 @@ const Map<String, String> _faStrings = {
   'settings_gemini_key': 'کلید API جمینای شخصی',
   'settings_gemini_key_invalid': 'فرمت کلید API جمینای معتبر نیست.',
   'word_meaning_action': 'معنی و ترجمه',
+  'highlight_create_short': 'نقل‌قول',
+  'pdf_highlight_short': 'هایلایت',
   'word_meaning_title': 'معنی و ترجمه با Gemini',
   'word_meaning_loading': 'در حال پیدا کردن معنی…',
   'word_meaning_missing_key':
@@ -523,6 +525,8 @@ const Map<String, String> _enStrings = {
   'settings_gemini_key': 'Personal Gemini API key',
   'settings_gemini_key_invalid': 'Invalid Gemini API key format.',
   'word_meaning_action': 'Meaning & Translate',
+  'highlight_create_short': 'Quote',
+  'pdf_highlight_short': 'Highlight',
   'word_meaning_title': 'Meaning & Translation (Gemini)',
   'word_meaning_loading': 'Looking up meaning…',
   'word_meaning_missing_key':

@@ -1939,101 +1939,68 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               ),
             ),
           ),
-        if (!_reflow && _hasActivePdfSelection)
-          Positioned(
-            left: 16,
-            right: 16,
-            bottom: _chromeVisible ? 12 : 84,
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: _chromeVisible ? 10 : 80,
+          child: IgnorePointer(
+            ignoring: _reflow || !_hasActivePdfSelection,
             child: SafeArea(
               top: false,
               child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 560),
-                  child: Material(
-                    elevation: 10,
-                    shadowColor: Colors.black54,
-                    color: palette.surface,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(18),
-                      side: BorderSide(
-                        color: palette.accent.withValues(alpha: 0.55),
-                        width: 1.3,
-                      ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      child: Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          FilledButton.icon(
-                            onPressed: () {
-                              final size = MediaQuery.sizeOf(context);
-                              unawaited(
-                                _lookupMeaningFromSelection(
-                                  _pdfController.textSelectionDelegate,
-                                  anchor: Offset(
-                                    size.width / 2,
-                                    size.height * 0.52,
-                                  ),
-                                  anchorIsGlobal: true,
+                child: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: (!_reflow && _hasActivePdfSelection)
+                      ? _SelectionToolbarPill(
+                          key: const ValueKey('selection_toolbar_pill'),
+                          palette: palette,
+                          meaningLabel: strings['word_meaning_action'],
+                          quoteLabel: strings['highlight_create_short'],
+                          highlightLabel: strings['pdf_highlight_short'],
+                          closeTooltip: strings['close'],
+                          onLookupMeaning: () {
+                            final size = MediaQuery.sizeOf(context);
+                            unawaited(
+                              _lookupMeaningFromSelection(
+                                _pdfController.textSelectionDelegate,
+                                anchor: Offset(
+                                  size.width / 2,
+                                  size.height * 0.52,
                                 ),
-                              );
-                            },
-                            icon: const Icon(
-                              Icons.auto_awesome_rounded,
-                              size: 18,
-                            ),
-                            label: Text(strings['word_meaning_action']),
-                          ),
-                          FilledButton.tonalIcon(
-                            onPressed: () => unawaited(
-                              _createQuoteCardFromSelection(
-                                _pdfController.textSelectionDelegate,
+                                anchorIsGlobal: true,
                               ),
+                            );
+                          },
+                          onQuoteCard: () => unawaited(
+                            _createQuoteCardFromSelection(
+                              _pdfController.textSelectionDelegate,
                             ),
-                            icon: const Icon(
-                              Icons.format_quote_rounded,
-                              size: 18,
-                            ),
-                            label: Text(strings['highlight_create']),
                           ),
-                          OutlinedButton.icon(
-                            onPressed: () => unawaited(
-                              _highlightFromSelectionDelegate(
-                                _pdfController.textSelectionDelegate,
-                              ),
+                          onHighlight: () => unawaited(
+                            _highlightFromSelectionDelegate(
+                              _pdfController.textSelectionDelegate,
                             ),
-                            icon: const Icon(
-                              Icons.border_color_rounded,
-                              size: 18,
-                            ),
-                            label: Text(strings['pdf_highlight_action']),
                           ),
-                          IconButton(
-                            tooltip: strings['close'],
-                            onPressed: () {
-                              setState(() => _hasActivePdfSelection = false);
-                              unawaited(
-                                _pdfController.textSelectionDelegate
-                                    .clearTextSelection(),
-                              );
-                            },
-                            icon: const Icon(Icons.close_rounded, size: 20),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
+                          onClear: () {
+                            setState(() => _hasActivePdfSelection = false);
+                            unawaited(
+                              _pdfController.textSelectionDelegate
+                                  .clearTextSelection(),
+                            );
+                          },
+                        )
+                      : const SizedBox.shrink(
+                          key: ValueKey('selection_toolbar_empty'),
+                        ),
                 ),
               ),
             ),
           ),
+        ),
         if (_meaningWord != null && _meaningAnchor != null)
           Positioned.fill(
             child: WordMeaningOverlay(
@@ -2664,4 +2631,141 @@ String _normalizeTextSlice(
     if (normalized.isNotEmpty) return normalized;
   }
   return repairExtractedPersianText(slice).trim();
+}
+
+class _SelectionToolbarPill extends StatelessWidget {
+  const _SelectionToolbarPill({
+    super.key,
+    required this.palette,
+    required this.meaningLabel,
+    required this.quoteLabel,
+    required this.highlightLabel,
+    required this.closeTooltip,
+    required this.onLookupMeaning,
+    required this.onQuoteCard,
+    required this.onHighlight,
+    required this.onClear,
+  });
+
+  final ReaderPalette palette;
+  final String meaningLabel;
+  final String quoteLabel;
+  final String highlightLabel;
+  final String closeTooltip;
+  final VoidCallback onLookupMeaning;
+  final VoidCallback onQuoteCard;
+  final VoidCallback onHighlight;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final divider = SizedBox(
+      height: 20,
+      child: VerticalDivider(width: 1, thickness: 1, color: palette.divider),
+    );
+    return Material(
+      elevation: 6,
+      shadowColor: Colors.black45,
+      color: palette.surface.withValues(alpha: 0.96),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(999),
+        side: BorderSide(color: palette.divider, width: 1.1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _SelectionToolbarAction(
+              icon: Icons.auto_awesome_rounded,
+              label: meaningLabel,
+              color: palette.accent,
+              fontWeight: FontWeight.w700,
+              onTap: onLookupMeaning,
+            ),
+            divider,
+            _SelectionToolbarAction(
+              icon: Icons.format_quote_rounded,
+              label: quoteLabel,
+              color: palette.text,
+              onTap: onQuoteCard,
+            ),
+            divider,
+            _SelectionToolbarAction(
+              icon: Icons.border_color_rounded,
+              label: highlightLabel,
+              color: palette.text,
+              onTap: onHighlight,
+            ),
+            divider,
+            Semantics(
+              button: true,
+              label: closeTooltip,
+              child: Tooltip(
+                message: closeTooltip,
+                child: InkWell(
+                  onTap: onClear,
+                  borderRadius: BorderRadius.circular(999),
+                  child: SizedBox(
+                    width: 40,
+                    height: 44,
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: palette.mutedText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectionToolbarAction extends StatelessWidget {
+  const _SelectionToolbarAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.fontWeight = FontWeight.w600,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final FontWeight fontWeight;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: color),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Vazirmatn',
+                fontSize: 13.5,
+                fontWeight: fontWeight,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
