@@ -117,41 +117,51 @@ class _AppShellState extends ConsumerState<AppShell> {
       width: 96,
       color: theme.colorScheme.surfaceContainerLowest,
       child: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const DastresaLogo(size: 36),
-                  const SizedBox(width: 4),
-                  SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      tooltip: strings['reader_menu'],
-                      onPressed: _openDrawer,
-                      icon: const Icon(Icons.menu_rounded, size: 24),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            for (var i = 0; i < items.length; i++) ...[
-              _SidebarDestinationTile(
-                icon: items[i].icon,
-                activeIcon: items[i].activeIcon,
-                label: items[i].label,
-                selected: _index == i,
-                onTap: () => _selectTab(i),
-              ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            children: [
               const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const DastresaLogo(size: 36),
+                    const SizedBox(width: 4),
+                    SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        tooltip: strings['reader_menu'],
+                        onPressed: _openDrawer,
+                        icon: const Icon(Icons.menu_rounded, size: 24),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              for (var i = 0; i < items.length; i++) ...[
+                _SidebarDestinationTile(
+                  icon: items[i].icon,
+                  activeIcon: items[i].activeIcon,
+                  label: items[i].label,
+                  selected: _index == i,
+                  onTap: () => _selectTab(i),
+                ),
+                const SizedBox(height: 12),
+              ],
+              _SidebarDestinationTile(
+                icon: Icons.info_outline_rounded,
+                activeIcon: Icons.info_rounded,
+                label: strings['about_tab'],
+                selected: false,
+                onTap: _openAbout,
+              ),
             ],
-          ],
+          ),
         ),
       ),
     );

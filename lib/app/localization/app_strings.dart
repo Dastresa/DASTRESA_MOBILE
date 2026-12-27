@@ -294,6 +294,7 @@ const Map<String, String> _faStrings = {
   'library_tab': 'کتابخانه',
   'highlights_tab': 'گزیده‌ها',
   'magnifier_tab': 'ذره‌بین',
+  'about_tab': 'درباره ما',
   'about_title': 'درباره دسترسا',
   'about_intro':
       'دسترسا موبایل، ساخته نجینو، یک همراه آرام و دسترس‌پذیر برای مطالعه کتاب‌ها و اسناد PDF است. این برنامه بدون حساب کاربری، تبلیغات و ردیاب طراحی شده تا تمرکز و حریم خصوصی شما حفظ شود.',
@@ -596,6 +597,7 @@ const Map<String, String> _enStrings = {
   'library_tab': 'Library',
   'highlights_tab': 'Highlights',
   'magnifier_tab': 'Magnifier',
+  'about_tab': 'About',
   'about_title': 'About Dastresa',
   'about_intro':
       'Dastresa Mobile by Najino is a calm, accessible companion for reading PDF books and documents. It is built with no user accounts, ads, or trackers to protect your focus and privacy.',
