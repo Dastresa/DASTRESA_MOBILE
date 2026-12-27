@@ -107,6 +107,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
   Offset? _meaningAnchor;
   bool _meaningLoading = false;
   bool _meaningUsesSharedKey = false;
+  bool _hasActivePdfSelection = false;
   String? _meaningText;
   String? _meaningErrorCode;
 
@@ -460,16 +461,72 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
     return true;
   }
 
-  Future<void> _highlightTextSelection(
-    PdfViewerContextMenuBuilderParams params,
+  Future<String> _extractSelectedTextFromDelegate(
+    PdfTextSelectionDelegate delegate,
   ) async {
+    final ranges = await delegate.getSelectedTextRanges();
+    final raw = await delegate.getSelectedText();
+    final selected = await _normalizeSelectedRanges(
+      ranges,
+      _document,
+      _rawPageTexts,
+    );
+    return selected.trim().isEmpty ? raw.trim() : selected.trim();
+  }
+
+  Future<void> _createQuoteCardFromSelection(
+    PdfTextSelectionDelegate delegate, {
+    VoidCallback? dismissMenu,
+  }) async {
+    final selected = await _extractSelectedTextFromDelegate(delegate);
+    dismissMenu?.call();
+    if (!mounted || selected.isEmpty) return;
+    if (_hasActivePdfSelection) {
+      setState(() => _hasActivePdfSelection = false);
+    }
+    unawaited(delegate.clearTextSelection());
+    await showHighlightCardSheet(
+      context: context,
+      initialText: selected,
+      documentTitle: widget.title,
+      pageNumber: _page,
+    );
+  }
+
+  Future<void> _lookupMeaningFromSelection(
+    PdfTextSelectionDelegate delegate, {
+    required Offset anchor,
+    bool anchorIsGlobal = false,
+    VoidCallback? dismissMenu,
+  }) async {
+    final lookupText = await _extractSelectedTextFromDelegate(delegate);
+    dismissMenu?.call();
+    if (!mounted || lookupText.isEmpty) return;
+    final pageText = _pageTexts[_page] ??
+        (_rawPageTexts[_page] != null
+            ? _normalizeRawPageText(_rawPageTexts[_page]!)
+            : null);
+    await _lookupWordMeaning(
+      rawSelection: lookupText,
+      anchor: anchor,
+      contextText: pageText,
+      anchorIsGlobal: anchorIsGlobal,
+    );
+  }
+
+  Future<void> _highlightFromSelectionDelegate(
+    PdfTextSelectionDelegate delegate, {
+    VoidCallback? dismissMenu,
+  }) async {
     final document = _document;
     if (document == null) return;
     final strings = context.strings;
-    final delegate = params.textSelectionDelegate;
     final ranges = await delegate.getSelectedTextRanges();
     final rawSelected = await delegate.getSelectedText();
-    params.dismissContextMenu();
+    dismissMenu?.call();
+    if (mounted && _hasActivePdfSelection) {
+      setState(() => _hasActivePdfSelection = false);
+    }
     unawaited(delegate.clearTextSelection());
     if (!mounted) return;
 
@@ -1882,6 +1939,101 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
               ),
             ),
           ),
+        if (!_reflow && _hasActivePdfSelection)
+          Positioned(
+            left: 16,
+            right: 16,
+            bottom: _chromeVisible ? 12 : 84,
+            child: SafeArea(
+              top: false,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 560),
+                  child: Material(
+                    elevation: 10,
+                    shadowColor: Colors.black54,
+                    color: palette.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(18),
+                      side: BorderSide(
+                        color: palette.accent.withValues(alpha: 0.55),
+                        width: 1.3,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      child: Wrap(
+                        alignment: WrapAlignment.center,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          FilledButton.icon(
+                            onPressed: () {
+                              final size = MediaQuery.sizeOf(context);
+                              unawaited(
+                                _lookupMeaningFromSelection(
+                                  _pdfController.textSelectionDelegate,
+                                  anchor: Offset(
+                                    size.width / 2,
+                                    size.height * 0.52,
+                                  ),
+                                  anchorIsGlobal: true,
+                                ),
+                              );
+                            },
+                            icon: const Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 18,
+                            ),
+                            label: Text(strings['word_meaning_action']),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () => unawaited(
+                              _createQuoteCardFromSelection(
+                                _pdfController.textSelectionDelegate,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.format_quote_rounded,
+                              size: 18,
+                            ),
+                            label: Text(strings['highlight_create']),
+                          ),
+                          OutlinedButton.icon(
+                            onPressed: () => unawaited(
+                              _highlightFromSelectionDelegate(
+                                _pdfController.textSelectionDelegate,
+                              ),
+                            ),
+                            icon: const Icon(
+                              Icons.border_color_rounded,
+                              size: 18,
+                            ),
+                            label: Text(strings['pdf_highlight_action']),
+                          ),
+                          IconButton(
+                            tooltip: strings['close'],
+                            onPressed: () {
+                              setState(() => _hasActivePdfSelection = false);
+                              unawaited(
+                                _pdfController.textSelectionDelegate
+                                    .clearTextSelection(),
+                              );
+                            },
+                            icon: const Icon(Icons.close_rounded, size: 20),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
         if (_meaningWord != null && _meaningAnchor != null)
           Positioned.fill(
             child: WordMeaningOverlay(
@@ -2059,8 +2211,15 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
         panEnabled: _ocrSelection == null,
         // Word expansion selects through the public delegate, which does not
         // pass a pointer kind; keep the mobile context menu automatic.
-        textSelectionParams: const PdfTextSelectionParams(
+        textSelectionParams: PdfTextSelectionParams(
           showContextMenuAutomatically: true,
+          onTextSelectionChange: (selection) {
+            final copyBlocked =
+                _document?.permissions?.allowsCopying == false;
+            final showFallbackBar = copyBlocked && selection.hasSelectedText;
+            if (!mounted || showFallbackBar == _hasActivePdfSelection) return;
+            setState(() => _hasActivePdfSelection = showFallbackBar);
+          },
         ),
         pagePaintCallbacks: [
           (canvas, pageRect, page) =>
@@ -2075,64 +2234,39 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen>
             0,
             ContextMenuButtonItem(
               label: strings['highlight_create'],
-              onPressed: () async {
-                final ranges = await params.textSelectionDelegate
-                    .getSelectedTextRanges();
-                final selected = await _normalizeSelectedRanges(
-                  ranges,
-                  _document,
-                  _rawPageTexts,
-                );
-                params.dismissContextMenu();
-                if (!mounted || selected.trim().isEmpty) return;
-                await showHighlightCardSheet(
-                  context: context,
-                  initialText: selected,
-                  documentTitle: widget.title,
-                  pageNumber: _page,
-                );
-              },
+              onPressed: () => _createQuoteCardFromSelection(
+                params.textSelectionDelegate,
+                dismissMenu: params.dismissContextMenu,
+              ),
             ),
           );
           items.insert(
             0,
             ContextMenuButtonItem(
               label: strings['pdf_highlight_action'],
-              onPressed: () => _highlightTextSelection(params),
+              onPressed: () => _highlightFromSelectionDelegate(
+                params.textSelectionDelegate,
+                dismissMenu: params.dismissContextMenu,
+              ),
             ),
           );
           items.insert(
             0,
             ContextMenuButtonItem(
               label: strings['word_meaning_action'],
-              onPressed: () async {
-                final ranges = await params.textSelectionDelegate
-                    .getSelectedTextRanges();
-                final raw = await params.textSelectionDelegate.getSelectedText();
-                final selected = await _normalizeSelectedRanges(
-                  ranges,
-                  _document,
-                  _rawPageTexts,
-                );
-                final lookupText = selected.trim().isEmpty
-                    ? raw.trim()
-                    : selected.trim();
+              onPressed: () {
                 final topY = params.anchorB == null
                     ? params.anchorA.dy
                     : math.min(params.anchorA.dy, params.anchorB!.dy);
                 final midX = params.anchorB == null
                     ? params.anchorA.dx
                     : (params.anchorA.dx + params.anchorB!.dx) / 2;
-                params.dismissContextMenu();
-                if (!mounted || lookupText.isEmpty) return;
-                final pageText = _pageTexts[_page] ??
-                    (_rawPageTexts[_page] != null
-                        ? _normalizeRawPageText(_rawPageTexts[_page]!)
-                        : null);
-                await _lookupWordMeaning(
-                  rawSelection: lookupText,
-                  anchor: Offset(midX, topY),
-                  contextText: pageText,
+                unawaited(
+                  _lookupMeaningFromSelection(
+                    params.textSelectionDelegate,
+                    anchor: Offset(midX, topY),
+                    dismissMenu: params.dismissContextMenu,
+                  ),
                 );
               },
             ),
