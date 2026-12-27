@@ -24,6 +24,7 @@ class AppSecrets {
     ),
     this.summaryBaseUrl = '',
     this.summaryApiKey = '',
+    this.geminiApiKey = '',
     this.settingsPinHash = '',
   });
 
@@ -35,8 +36,12 @@ class AppSecrets {
   /// Optional personal key (sent only to the selected backend).
   final String summaryApiKey;
 
+  /// Optional user-supplied Google Gemini API key for word lookup.
+  final String geminiApiKey;
+
   /// SHA-256 of the caregiver PIN; empty means no lock.
   final String settingsPinHash;
 
   bool get hasPin => settingsPinHash.isNotEmpty;
+  bool get hasGeminiKey => geminiApiKey.trim().isNotEmpty;
 }

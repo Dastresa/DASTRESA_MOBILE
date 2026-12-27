@@ -28,7 +28,9 @@ class _MagnifierScreenState extends State<MagnifierScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _initialize();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _initialize();
+    });
   }
 
   @override

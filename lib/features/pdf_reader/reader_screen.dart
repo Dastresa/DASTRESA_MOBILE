@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:io';
+import 'dart:developer' show TimelineTask;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show compute;
 import 'package:material_ui/material_ui.dart';
@@ -13,10 +14,14 @@ import '../../app/providers.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/contracts/speech_engine.dart';
 import '../../core/contracts/summary_provider.dart';
+import '../../core/contracts/word_meaning_provider.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/security/pdf_file_guard.dart';
 import '../../core/utils/hash_utils.dart';
 import '../../core/utils/persian_text.dart';
+import '../dictionary/word_meaning_overlay.dart';
 import '../highlight/highlight_card_sheet.dart';
+import '../settings/settings_screen.dart';
 import '../summary/summary_sheet.dart';
 import 'pdf_highlight_ocr.dart';
 import 'pdf_highlight_sheet.dart';
@@ -56,8 +61,12 @@ enum _ReaderMenuAction {
   focusMode,
 }
 
-class _ReaderScreenState extends ConsumerState<ReaderScreen> {
+class _ReaderScreenState extends ConsumerState<ReaderScreen>
+    with WidgetsBindingObserver {
   final PdfViewerController _pdfController = PdfViewerController();
+  final PdfImageCacheBudget _pdfImageBudget = PdfImageCacheBudget(
+    maximumBytes: 40 * 1024 * 1024,
+  );
   final Map<int, String> _pageTexts = {};
   final Map<int, PdfPageRawText> _rawPageTexts = {};
   final Set<int> _extracting = {};
@@ -90,6 +99,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   final List<PdfHighlight> _highlights = [];
   final Map<int, List<PdfHighlight>> _highlightsByPage = {};
   Color _highlightColor = pdfHighlightDefaultColor;
+
+  final GlobalKey _contentStackKey = GlobalKey();
+  int _meaningRequestSeq = 0;
+  String? _meaningWord;
+  String _meaningContext = '';
+  Offset? _meaningAnchor;
+  bool _meaningLoading = false;
+  bool _meaningUsesSharedKey = false;
+  bool _hasActivePdfSelection = false;
+  String? _meaningText;
+  String? _meaningErrorCode;
 
   // Scanned-page OCR state shared by the current page only.
   final Map<int, ParsedOcr> _ocrCache = {};
@@ -147,8 +167,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (document == null || page < 1 || page > document.pages.length) {
       return null;
     }
-    final cached = _ocrCache[page];
+    final cached = _ocrCache.remove(page);
     if (cached != null) {
+      _ocrCache[page] = cached;
       if (selectAt != null) _applyOcrWordSelection(page, selectAt, cached);
       return cached;
     }
@@ -183,6 +204,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Future<ParsedOcr?> _runPageOcr(PdfDocument document, int page) async {
+    final task = TimelineTask()..start('Dastresa.pageOcr');
     try {
       final parsed = await extractPageOcr(
         document.pages[page - 1],
@@ -192,8 +214,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       if (parsed == null || !mounted || !identical(document, _document)) {
         return null;
       }
+      _ocrCache.remove(page);
       _ocrCache[page] = parsed;
-      while (_ocrCache.length > 6) {
+      while (_ocrCache.length > 4) {
         _ocrCache.remove(_ocrCache.keys.first);
       }
       _ocrFailedPages.remove(page);
@@ -204,6 +227,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       }
       return null;
     } finally {
+      task.finish();
       if (identical(document, _document)) {
         _ocrJobs.remove(page);
         if (mounted) setState(() {});
@@ -327,6 +351,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     final normalized = hit.$2;
 
     if (details.type == PdfViewerGeneralTapType.tap) {
+      if (_meaningWord != null) {
+        _dismissWordMeaning();
+        return true;
+      }
       if (_ocrSelection != null) {
         _clearOcrSelection();
         return true;
@@ -433,16 +461,72 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return true;
   }
 
-  Future<void> _highlightTextSelection(
-    PdfViewerContextMenuBuilderParams params,
+  Future<String> _extractSelectedTextFromDelegate(
+    PdfTextSelectionDelegate delegate,
   ) async {
+    final ranges = await delegate.getSelectedTextRanges();
+    final raw = await delegate.getSelectedText();
+    final selected = await _normalizeSelectedRanges(
+      ranges,
+      _document,
+      _rawPageTexts,
+    );
+    return selected.trim().isEmpty ? raw.trim() : selected.trim();
+  }
+
+  Future<void> _createQuoteCardFromSelection(
+    PdfTextSelectionDelegate delegate, {
+    VoidCallback? dismissMenu,
+  }) async {
+    final selected = await _extractSelectedTextFromDelegate(delegate);
+    dismissMenu?.call();
+    if (!mounted || selected.isEmpty) return;
+    if (_hasActivePdfSelection) {
+      setState(() => _hasActivePdfSelection = false);
+    }
+    unawaited(delegate.clearTextSelection());
+    await showHighlightCardSheet(
+      context: context,
+      initialText: selected,
+      documentTitle: widget.title,
+      pageNumber: _page,
+    );
+  }
+
+  Future<void> _lookupMeaningFromSelection(
+    PdfTextSelectionDelegate delegate, {
+    required Offset anchor,
+    bool anchorIsGlobal = false,
+    VoidCallback? dismissMenu,
+  }) async {
+    final lookupText = await _extractSelectedTextFromDelegate(delegate);
+    dismissMenu?.call();
+    if (!mounted || lookupText.isEmpty) return;
+    final pageText = _pageTexts[_page] ??
+        (_rawPageTexts[_page] != null
+            ? _normalizeRawPageText(_rawPageTexts[_page]!)
+            : null);
+    await _lookupWordMeaning(
+      rawSelection: lookupText,
+      anchor: anchor,
+      contextText: pageText,
+      anchorIsGlobal: anchorIsGlobal,
+    );
+  }
+
+  Future<void> _highlightFromSelectionDelegate(
+    PdfTextSelectionDelegate delegate, {
+    VoidCallback? dismissMenu,
+  }) async {
     final document = _document;
     if (document == null) return;
     final strings = context.strings;
-    final delegate = params.textSelectionDelegate;
     final ranges = await delegate.getSelectedTextRanges();
     final rawSelected = await delegate.getSelectedText();
-    params.dismissContextMenu();
+    dismissMenu?.call();
+    if (mounted && _hasActivePdfSelection) {
+      setState(() => _hasActivePdfSelection = false);
+    }
     unawaited(delegate.clearTextSelection());
     if (!mounted) return;
 
@@ -791,6 +875,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _updateMemoryBudgetForDisplay();
     _page = widget.initialPage < 1 ? 1 : widget.initialPage;
     _pdfController.addListener(_handleViewerPageChanged);
 
@@ -801,13 +887,41 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     _openDocument();
   }
 
+  void _updateMemoryBudgetForDisplay() {
+    final views = WidgetsBinding.instance.platformDispatcher.views;
+    if (views.isEmpty) return;
+    final size = views.first.physicalSize;
+    final frameBytes = (size.width * size.height * 4).round();
+    if (frameBytes > 0) {
+      // Hold roughly four viewport frames cleanly capped between 24 MB and 48 MB.
+      final budget = (frameBytes * 4).clamp(24 * 1024 * 1024, 48 * 1024 * 1024);
+      _pdfImageBudget.maximumBytes = budget;
+    }
+  }
+
+  @override
+  void didHaveMemoryPressure() {
+    _pdfImageBudget.clear();
+    PaintingBinding.instance.imageCache.clear();
+    _pageTexts.removeWhere((page, _) => page != _page);
+    _rawPageTexts.removeWhere((page, _) => page != _page);
+    _ocrCache.removeWhere((page, _) => page != _page);
+  }
+
   Future<void> _openDocument() async {
+    final task = TimelineTask()..start('Dastresa.openPdfDocument');
     setState(() {
       _loading = true;
       _error = null;
     });
 
-    if (!File(widget.path).existsSync()) {
+    final validation = await PdfFileGuard.validateLocalFile(widget.path);
+    if (!mounted) {
+      task.finish();
+      return;
+    }
+    if (!validation.isValid) {
+      task.finish();
       setState(() {
         _loading = false;
         _error = context.strings['home_file_missing'];
@@ -865,6 +979,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         _loading = false;
         _error = context.strings['reader_open_failed'];
       });
+    } finally {
+      task.finish();
     }
   }
 
@@ -884,12 +1000,17 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _saveTimer?.cancel();
     _pageTextTimer?.cancel();
     _inspectTimer?.cancel();
     _rulerFraction.dispose();
     _speechSubscription?.cancel();
     _pdfController.removeListener(_handleViewerPageChanged);
+    _pdfImageBudget.dispose();
+    _pageTexts.clear();
+    _rawPageTexts.clear();
+    _ocrCache.clear();
     _document?.dispose();
     _speechEngine.stop();
     super.dispose();
@@ -908,6 +1029,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       _ocrSelectionPage = 0;
       _ocrDragBaseRect = null;
       _ocrDragAccum = Offset.zero;
+      _clearWordMeaningState();
     });
     _rememberPosition();
     _scheduleInspectPage(number);
@@ -988,6 +1110,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       _ocrSelectionPage = 0;
       _ocrDragBaseRect = null;
       _ocrDragAccum = Offset.zero;
+      _clearWordMeaningState();
     });
     _scheduleInspectPage(target);
     _rememberPosition();
@@ -1002,8 +1125,11 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   Future<String> _ensurePageText(int page) async {
-    final cached = _pageTexts[page];
-    if (cached != null) return cached;
+    final cached = _pageTexts.remove(page);
+    if (cached != null) {
+      _pageTexts[page] = cached;
+      return cached;
+    }
     final document = _document;
     if (document == null || page < 1 || page > _pageCount) return '';
 
@@ -1015,6 +1141,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       return _pageTexts[page] ?? '';
     }
 
+    final task = TimelineTask()..start('Dastresa.extractPageText');
     setState(() => _extracting.add(page));
     try {
       final raw = await _loadRawPageText(document, _rawPageTexts, page);
@@ -1030,9 +1157,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       }
       if (!mounted) return text;
       setState(() {
+        _pageTexts.remove(page);
         _pageTexts[page] = text;
         _extracting.remove(page);
-        if (_pageTexts.length > 12) {
+        while (_pageTexts.length > 8) {
           _pageTexts.remove(_pageTexts.keys.first);
         }
       });
@@ -1043,6 +1171,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         _showMessage(context.strings['reader_extract_failed']);
       }
       return '';
+    } finally {
+      task.finish();
     }
   }
 
@@ -1191,7 +1321,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
           .read(settingsControllerProvider.notifier)
           .rememberDocument(
             path: widget.path,
-            title: widget.title,
+            title: PdfFileGuard.sanitizeDisplayTitle(widget.title),
             page: _page,
           );
     }
@@ -1335,45 +1465,50 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     if (!mounted) return;
     final fa = ref.read(settingsControllerProvider).language == AppLanguage.fa;
     bool shareQuote = false;
+    final orderedQuotes = quotes.reversed.toList(growable: false);
     final selected = await showModalBottomSheet<RegionQuote>(
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: ListView(
+        child: ListView.builder(
           shrinkWrap: true,
-          children: [
-            ListTile(
-              title: Text(fa ? 'نقل‌قول‌های ذخیره‌شده' : 'Saved quotes'),
-            ),
-            if (quotes.isEmpty)
-              ListTile(
+          itemCount: orderedQuotes.isEmpty ? 2 : orderedQuotes.length + 1,
+          itemBuilder: (context, index) {
+            if (index == 0) {
+              return ListTile(
+                title: Text(fa ? 'نقل‌قول‌های ذخیره‌شده' : 'Saved quotes'),
+              );
+            }
+            if (orderedQuotes.isEmpty) {
+              return ListTile(
                 title: Text(fa ? 'نقل‌قولی ذخیره نشده است' : 'No saved quotes'),
+              );
+            }
+            final quote = orderedQuotes[index - 1];
+            return ListTile(
+              title: Text(
+                quote.text,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
               ),
-            for (final quote in quotes.reversed)
-              ListTile(
-                title: Text(
-                  quote.text,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  fa
-                      ? 'صفحه ${toPersianDigits("${quote.page}")}'
-                      : 'Page ${quote.page}',
-                ),
-                trailing: IconButton(
-                  tooltip: fa
-                      ? 'ساخت و اشتراک تصویر'
-                      : 'Create and share image',
-                  icon: const Icon(Icons.share_rounded),
-                  onPressed: () {
-                    shareQuote = true;
-                    Navigator.pop(ctx, quote);
-                  },
-                ),
-                onTap: () => Navigator.pop(ctx, quote),
+              subtitle: Text(
+                fa
+                    ? 'صفحه ${toPersianDigits("${quote.page}")}'
+                    : 'Page ${quote.page}',
               ),
-          ],
+              trailing: IconButton(
+                tooltip: fa
+                    ? 'ساخت و اشتراک تصویر'
+                    : 'Create and share image',
+                icon: const Icon(Icons.share_rounded),
+                onPressed: () {
+                  shareQuote = true;
+                  Navigator.pop(ctx, quote);
+                },
+              ),
+              onTap: () => Navigator.pop(ctx, quote),
+            );
+          },
         ),
       ),
     );
@@ -1591,23 +1726,40 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       body: Stack(
         children: [
           Positioned.fill(child: _buildContent(settings, palette, strings)),
-          if (!_chromeVisible)
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 8,
-              right: 12,
-              child: SafeArea(
-                child: IconButton.filledTonal(
-                  onPressed: () => setState(() => _chromeVisible = true),
-                  tooltip: strings['reader_menu'],
-                  icon: const Icon(Icons.visibility_rounded),
-                ),
-              ),
+          Positioned(
+            top: MediaQuery.paddingOf(context).top + 8,
+            right: 12,
+            child: AnimatedSwitcher(
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(milliseconds: 180),
+              child: !_chromeVisible
+                  ? SafeArea(
+                      key: const ValueKey('restore_chrome'),
+                      child: IconButton.filledTonal(
+                        onPressed: () => setState(() => _chromeVisible = true),
+                        tooltip: strings['reader_menu'],
+                        icon: const Icon(Icons.visibility_rounded),
+                      ),
+                    )
+                  : const SizedBox.shrink(key: ValueKey('chrome_shown')),
             ),
+          ),
         ],
       ),
-      bottomNavigationBar: _chromeVisible && !_loading && _error == null
-          ? _buildBottomBar(settings, palette, strings, fa)
-          : null,
+      bottomNavigationBar: AnimatedSwitcher(
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 180),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        child: _chromeVisible && !_loading && _error == null
+            ? KeyedSubtree(
+                key: const ValueKey('bottom_bar'),
+                child: _buildBottomBar(settings, palette, strings, fa),
+              )
+            : const SizedBox.shrink(key: ValueKey('no_bottom_bar')),
+      ),
     );
   }
 
@@ -1655,6 +1807,7 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     }
 
     return Stack(
+      key: _contentStackKey,
       children: [
         Positioned.fill(
           child: _reflow
@@ -1768,12 +1921,231 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                     onCustomColor: _pickOcrHighlightColor,
                     onSave: () => unawaited(_commitOcrSelection()),
                     onCancel: _clearOcrSelection,
+                    onLookupMeaning: () {
+                      final box = _contentStackKey.currentContext
+                          ?.findRenderObject() as RenderBox?;
+                      final size = box?.size ?? MediaQuery.sizeOf(context);
+                      final pageContext = parsed.words.map((w) => w.text).join(' ');
+                      unawaited(
+                        _lookupWordMeaning(
+                          rawSelection: preview,
+                          anchor: Offset(size.width / 2, size.height * 0.62),
+                          contextText: pageContext,
+                        ),
+                      );
+                    },
                   );
                 },
               ),
             ),
           ),
+        Positioned(
+          left: 16,
+          right: 16,
+          bottom: _chromeVisible ? 10 : 80,
+          child: IgnorePointer(
+            ignoring: _reflow || !_hasActivePdfSelection,
+            child: SafeArea(
+              top: false,
+              child: Center(
+                child: AnimatedSwitcher(
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  child: (!_reflow && _hasActivePdfSelection)
+                      ? _SelectionToolbarPill(
+                          key: const ValueKey('selection_toolbar_pill'),
+                          palette: palette,
+                          meaningLabel: strings['word_meaning_action'],
+                          quoteLabel: strings['highlight_create_short'],
+                          highlightLabel: strings['pdf_highlight_short'],
+                          closeTooltip: strings['close'],
+                          onLookupMeaning: () {
+                            final size = MediaQuery.sizeOf(context);
+                            unawaited(
+                              _lookupMeaningFromSelection(
+                                _pdfController.textSelectionDelegate,
+                                anchor: Offset(
+                                  size.width / 2,
+                                  size.height * 0.52,
+                                ),
+                                anchorIsGlobal: true,
+                              ),
+                            );
+                          },
+                          onQuoteCard: () => unawaited(
+                            _createQuoteCardFromSelection(
+                              _pdfController.textSelectionDelegate,
+                            ),
+                          ),
+                          onHighlight: () => unawaited(
+                            _highlightFromSelectionDelegate(
+                              _pdfController.textSelectionDelegate,
+                            ),
+                          ),
+                          onClear: () {
+                            setState(() => _hasActivePdfSelection = false);
+                            unawaited(
+                              _pdfController.textSelectionDelegate
+                                  .clearTextSelection(),
+                            );
+                          },
+                        )
+                      : const SizedBox.shrink(
+                          key: ValueKey('selection_toolbar_empty'),
+                        ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (_meaningWord != null && _meaningAnchor != null)
+          Positioned.fill(
+            child: WordMeaningOverlay(
+              word: _meaningWord!,
+              anchor: _meaningAnchor!,
+              palette: palette,
+              loading: _meaningLoading,
+              meaning: _meaningText,
+              errorCode: _meaningErrorCode,
+              usingSharedKey: _meaningUsesSharedKey,
+              onClose: _dismissWordMeaning,
+              onRetry: () {
+                final word = _meaningWord;
+                final anchor = _meaningAnchor;
+                if (word == null || anchor == null) return;
+                unawaited(
+                  _lookupWordMeaning(
+                    rawSelection: word,
+                    anchor: anchor,
+                    contextText: _meaningContext,
+                  ),
+                );
+              },
+              onConfigureKey: () => unawaited(_configureGeminiKeyAndRetry()),
+            ),
+          ),
       ],
+    );
+  }
+
+  void _clearWordMeaningState() {
+    _meaningRequestSeq++;
+    _meaningWord = null;
+    _meaningContext = '';
+    _meaningAnchor = null;
+    _meaningLoading = false;
+    _meaningUsesSharedKey = false;
+    _meaningText = null;
+    _meaningErrorCode = null;
+  }
+
+  void _dismissWordMeaning() {
+    if (_meaningWord == null) return;
+    setState(_clearWordMeaningState);
+  }
+
+  Future<void> _lookupWordMeaning({
+    required String rawSelection,
+    required Offset anchor,
+    String? contextText,
+    bool anchorIsGlobal = false,
+  }) async {
+    final cleanedWord = rawSelection.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (cleanedWord.isEmpty) return;
+
+    final store = ref.read(secureConfigStoreProvider);
+    var hasUserKey = await store.hasUserGeminiApiKey();
+    final hasSharedKey = store.hasSharedGeminiApiKey();
+    if (!mounted) return;
+
+    final settings = ref.read(settingsControllerProvider);
+    if (!hasUserKey && !settings.acknowledgedDictionaryNotice) {
+      final choice = await showFreeDictionaryNoticeDialog(
+        context,
+        hasSharedKey: hasSharedKey,
+      );
+      if (!mounted) return;
+      if (choice == FreeDictionaryNoticeChoice.cancel) return;
+      if (choice == FreeDictionaryNoticeChoice.usePersonalKey) {
+        final saved = await showGeminiApiKeyDialog(context, store: store);
+        if (!mounted || !saved) return;
+        hasUserKey = await store.hasUserGeminiApiKey();
+        if (!mounted) return;
+      } else {
+        await ref
+            .read(settingsControllerProvider.notifier)
+            .patch((s) => s.copyWith(acknowledgedDictionaryNotice: true));
+        if (!mounted) return;
+      }
+    }
+
+    var localAnchor = anchor;
+    if (anchorIsGlobal) {
+      final box = _contentStackKey.currentContext?.findRenderObject()
+          as RenderBox?;
+      if (box != null) {
+        localAnchor = box.globalToLocal(anchor);
+      }
+    }
+
+    final snippet = extractContextSnippet(
+      contextText ?? _pageTexts[_page],
+      cleanedWord,
+    );
+    final seq = ++_meaningRequestSeq;
+    setState(() {
+      _meaningWord = cleanedWord;
+      _meaningContext = snippet;
+      _meaningAnchor = localAnchor;
+      _meaningLoading = true;
+      _meaningUsesSharedKey = !hasUserKey && hasSharedKey;
+      _meaningText = null;
+      _meaningErrorCode = null;
+    });
+
+    final targetLanguage = ref.read(settingsControllerProvider).language.code;
+    try {
+      final result = await ref.read(wordMeaningProvider).lookup(
+        WordMeaningRequest(
+          word: cleanedWord,
+          contextSentence: snippet,
+          targetLanguage: targetLanguage,
+        ),
+      );
+      if (!mounted || seq != _meaningRequestSeq) return;
+      setState(() {
+        _meaningLoading = false;
+        _meaningText = result.meaning;
+        _meaningErrorCode = null;
+      });
+    } catch (error) {
+      if (!mounted || seq != _meaningRequestSeq) return;
+      setState(() {
+        _meaningLoading = false;
+        _meaningText = null;
+        _meaningErrorCode = wordMeaningErrorCode(error);
+      });
+    }
+  }
+
+  Future<void> _configureGeminiKeyAndRetry() async {
+    final unlocked = await unlockSettingsGate(context, ref);
+    if (!unlocked || !mounted) return;
+    final saved = await showGeminiApiKeyDialog(
+      context,
+      store: ref.read(secureConfigStoreProvider),
+    );
+    if (!saved || !mounted) return;
+    final word = _meaningWord;
+    final anchor = _meaningAnchor;
+    if (word == null || anchor == null) return;
+    await _lookupWordMeaning(
+      rawSelection: word,
+      anchor: anchor,
+      contextText: _meaningContext,
     );
   }
 
@@ -1794,11 +2166,27 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
       params: PdfViewerParams(
         backgroundColor: palette.background,
         layoutStrategy: const SequentialPagesLayout(margin: 10),
+        imageCacheBudget: _pdfImageBudget,
+        maxImageBytesCachedOnMemory: _pdfImageBudget.maximumBytes,
+        limitRenderingCache: true,
+        horizontalCacheExtent: 0.5,
+        verticalCacheExtent: 0.65,
+        behaviorControlParams: const PdfViewerBehaviorControlParams(
+          trailingPageLoadingDelay: Duration(milliseconds: 140),
+          pageImageCachingDelay: Duration(milliseconds: 40),
+        ),
         panEnabled: _ocrSelection == null,
         // Word expansion selects through the public delegate, which does not
         // pass a pointer kind; keep the mobile context menu automatic.
-        textSelectionParams: const PdfTextSelectionParams(
+        textSelectionParams: PdfTextSelectionParams(
           showContextMenuAutomatically: true,
+          onTextSelectionChange: (selection) {
+            final copyBlocked =
+                _document?.permissions?.allowsCopying == false;
+            final showFallbackBar = copyBlocked && selection.hasSelectedText;
+            if (!mounted || showFallbackBar == _hasActivePdfSelection) return;
+            setState(() => _hasActivePdfSelection = showFallbackBar);
+          },
         ),
         pagePaintCallbacks: [
           (canvas, pageRect, page) =>
@@ -1813,30 +2201,41 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             0,
             ContextMenuButtonItem(
               label: strings['highlight_create'],
-              onPressed: () async {
-                final ranges = await params.textSelectionDelegate
-                    .getSelectedTextRanges();
-                final selected = await _normalizeSelectedRanges(
-                  ranges,
-                  _document,
-                  _rawPageTexts,
-                );
-                params.dismissContextMenu();
-                if (!mounted || selected.trim().isEmpty) return;
-                await showHighlightCardSheet(
-                  context: context,
-                  initialText: selected,
-                  documentTitle: widget.title,
-                  pageNumber: _page,
-                );
-              },
+              onPressed: () => _createQuoteCardFromSelection(
+                params.textSelectionDelegate,
+                dismissMenu: params.dismissContextMenu,
+              ),
             ),
           );
           items.insert(
             0,
             ContextMenuButtonItem(
               label: strings['pdf_highlight_action'],
-              onPressed: () => _highlightTextSelection(params),
+              onPressed: () => _highlightFromSelectionDelegate(
+                params.textSelectionDelegate,
+                dismissMenu: params.dismissContextMenu,
+              ),
+            ),
+          );
+          items.insert(
+            0,
+            ContextMenuButtonItem(
+              label: strings['word_meaning_action'],
+              onPressed: () {
+                final topY = params.anchorB == null
+                    ? params.anchorA.dy
+                    : math.min(params.anchorA.dy, params.anchorB!.dy);
+                final midX = params.anchorB == null
+                    ? params.anchorA.dx
+                    : (params.anchorA.dx + params.anchorB!.dx) / 2;
+                unawaited(
+                  _lookupMeaningFromSelection(
+                    params.textSelectionDelegate,
+                    anchor: Offset(midX, topY),
+                    dismissMenu: params.dismissContextMenu,
+                  ),
+                );
+              },
             ),
           );
         },
@@ -1904,17 +2303,29 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     return Stack(
       children: [
         Positioned.fill(
-          child: ReflowView(
-            text: text,
-            settings: settings,
-            palette: palette,
-            activeChunkStart: _speech.activeChunk?.start,
-            topPadding: 18,
-            onCreateHighlight: (selected) => showHighlightCardSheet(
-              context: context,
-              initialText: selected,
-              documentTitle: widget.title,
-              pageNumber: _page,
+          child: GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTap: _meaningWord == null ? null : _dismissWordMeaning,
+            child: ReflowView(
+              text: text,
+              settings: settings,
+              palette: palette,
+              activeChunkStart: _speech.activeChunk?.start,
+              topPadding: 18,
+              onCreateHighlight: (selected) => showHighlightCardSheet(
+                context: context,
+                initialText: selected,
+                documentTitle: widget.title,
+                pageNumber: _page,
+              ),
+              onLookupWord: (word, globalAnchor) => unawaited(
+                _lookupWordMeaning(
+                  rawSelection: word,
+                  anchor: globalAnchor,
+                  contextText: text,
+                  anchorIsGlobal: true,
+                ),
+              ),
             ),
           ),
         ),
@@ -2026,7 +2437,10 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
                             ? null
                             : (selection) {
                                 final next = selection.first;
-                                setState(() => _reflow = next);
+                                setState(() {
+                                  _reflow = next;
+                                  _clearWordMeaningState();
+                                });
                                 if (next) _ensurePageText(_page);
                               },
                       ),
@@ -2167,8 +2581,11 @@ Future<PdfPageRawText?> _loadRawPageText(
   Map<int, PdfPageRawText> rawCache,
   int pageNumber,
 ) async {
-  final cached = rawCache[pageNumber];
-  if (cached != null) return cached;
+  final cached = rawCache.remove(pageNumber);
+  if (cached != null) {
+    rawCache[pageNumber] = cached;
+    return cached;
+  }
   if (document == null ||
       pageNumber < 1 ||
       pageNumber > document.pages.length) {
@@ -2176,7 +2593,12 @@ Future<PdfPageRawText?> _loadRawPageText(
   }
   final page = await document.pages[pageNumber - 1].ensureLoaded();
   final raw = await page.loadText();
-  if (raw != null) rawCache[pageNumber] = raw;
+  if (raw != null) {
+    rawCache[pageNumber] = raw;
+    while (rawCache.length > 6) {
+      rawCache.remove(rawCache.keys.first);
+    }
+  }
   return raw;
 }
 
@@ -2209,4 +2631,141 @@ String _normalizeTextSlice(
     if (normalized.isNotEmpty) return normalized;
   }
   return repairExtractedPersianText(slice).trim();
+}
+
+class _SelectionToolbarPill extends StatelessWidget {
+  const _SelectionToolbarPill({
+    super.key,
+    required this.palette,
+    required this.meaningLabel,
+    required this.quoteLabel,
+    required this.highlightLabel,
+    required this.closeTooltip,
+    required this.onLookupMeaning,
+    required this.onQuoteCard,
+    required this.onHighlight,
+    required this.onClear,
+  });
+
+  final ReaderPalette palette;
+  final String meaningLabel;
+  final String quoteLabel;
+  final String highlightLabel;
+  final String closeTooltip;
+  final VoidCallback onLookupMeaning;
+  final VoidCallback onQuoteCard;
+  final VoidCallback onHighlight;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final divider = SizedBox(
+      height: 20,
+      child: VerticalDivider(width: 1, thickness: 1, color: palette.divider),
+    );
+    return Material(
+      elevation: 6,
+      shadowColor: Colors.black45,
+      color: palette.surface.withValues(alpha: 0.96),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(999),
+        side: BorderSide(color: palette.divider, width: 1.1),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 6),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _SelectionToolbarAction(
+              icon: Icons.auto_awesome_rounded,
+              label: meaningLabel,
+              color: palette.accent,
+              fontWeight: FontWeight.w700,
+              onTap: onLookupMeaning,
+            ),
+            divider,
+            _SelectionToolbarAction(
+              icon: Icons.format_quote_rounded,
+              label: quoteLabel,
+              color: palette.text,
+              onTap: onQuoteCard,
+            ),
+            divider,
+            _SelectionToolbarAction(
+              icon: Icons.border_color_rounded,
+              label: highlightLabel,
+              color: palette.text,
+              onTap: onHighlight,
+            ),
+            divider,
+            Semantics(
+              button: true,
+              label: closeTooltip,
+              child: Tooltip(
+                message: closeTooltip,
+                child: InkWell(
+                  onTap: onClear,
+                  borderRadius: BorderRadius.circular(999),
+                  child: SizedBox(
+                    width: 40,
+                    height: 44,
+                    child: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: palette.mutedText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SelectionToolbarAction extends StatelessWidget {
+  const _SelectionToolbarAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    this.fontWeight = FontWeight.w600,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final Color color;
+  final FontWeight fontWeight;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(999),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 17, color: color),
+            const SizedBox(width: 6),
+            Text(
+              label,
+              style: TextStyle(
+                fontFamily: 'Vazirmatn',
+                fontSize: 13.5,
+                fontWeight: fontWeight,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/app_settings.dart';
@@ -39,7 +37,4 @@ class SettingsRepository {
       await _prefs.setString(_lastPdfPathKey, path);
     }
   }
-
-  /// Debug helper used by settings export.
-  String exportJson() => jsonEncode(load().toJson());
 }

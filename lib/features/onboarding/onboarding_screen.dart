@@ -5,6 +5,7 @@ import '../../app/localization/app_strings.dart';
 import '../../app/providers.dart';
 import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_settings.dart';
+import '../../core/platform/screen_security_service.dart';
 import '../../core/widgets/dastresa_logo.dart';
 import '../settings/pin_field.dart';
 
@@ -23,6 +24,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   int _page = 0;
   String _pinError = '';
   bool _saving = false;
+  bool _secureLockActive = false;
 
   @override
   void initState() {
@@ -32,8 +34,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   late String _selectedProfile;
 
+  void _syncLockScreenSecurity(int page) {
+    final shouldSecure = page == 2;
+    if (shouldSecure == _secureLockActive) return;
+    _secureLockActive = shouldSecure;
+    if (shouldSecure) {
+      ScreenSecurityService.acquire();
+    } else {
+      ScreenSecurityService.release();
+    }
+  }
+
   @override
   void dispose() {
+    if (_secureLockActive) {
+      _secureLockActive = false;
+      ScreenSecurityService.release();
+    }
     _pageController.dispose();
     _pinController.dispose();
     _pinConfirmController.dispose();
@@ -125,7 +142,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   child: PageView(
                     controller: _pageController,
                     physics: const NeverScrollableScrollPhysics(),
-                    onPageChanged: (index) => setState(() => _page = index),
+                    onPageChanged: (index) {
+                      _syncLockScreenSecurity(index);
+                      setState(() => _page = index);
+                    },
                     children: [
                       _WelcomePage(
                         settings: settings,
@@ -385,7 +405,10 @@ class _ProfilePage extends StatelessWidget {
                 onTap: () => onSelected(profile.id),
                 borderRadius: BorderRadius.circular(22),
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                  duration: MediaQuery.disableAnimationsOf(context)
+                      ? Duration.zero
+                      : const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
                   padding: const EdgeInsets.all(20),
                   decoration: BoxDecoration(
                     color: selected == profile.id

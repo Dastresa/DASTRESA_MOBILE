@@ -8,6 +8,7 @@ import 'package:dio/dio.dart';
 import '../../core/config/app_config.dart';
 import '../../core/models/tts_params.dart';
 import '../../core/network/network_factory.dart';
+import '../../core/network/url_validator.dart';
 import '../../core/settings/secure_config_store.dart';
 import 'gradio_sse.dart';
 import 'tts_cache.dart';
@@ -57,16 +58,14 @@ class GradioTtsClient {
       );
     }
 
-    final baseUrl = credentials.baseUrl.replaceAll(RegExp(r'/+$'), '');
-    final uri = Uri.tryParse(baseUrl);
-    if (uri == null ||
-        uri.scheme.toLowerCase() != 'https' ||
-        uri.host.isEmpty) {
+    final uri = UrlValidator.parseSafeHttpsBaseUrl(credentials.baseUrl);
+    if (uri == null) {
       throw const TtsException(
         TtsExceptionKind.notConfigured,
-        'TTS server URL must use HTTPS',
+        'TTS server URL must be a valid HTTPS origin',
       );
     }
+    final baseUrl = uri.toString();
 
     if (_dio == null ||
         _baseUrl != baseUrl ||
@@ -336,10 +335,11 @@ class GradioTtsClient {
     }
 
     final baseUri = Uri.parse(_baseUrl!);
-    final resolved = baseUri.resolve(audioUrl);
-    if (resolved.scheme.toLowerCase() != 'https' ||
-        resolved.host.toLowerCase() != baseUri.host.toLowerCase() ||
-        resolved.port != baseUri.port) {
+    final resolved = UrlValidator.resolveSameOriginHttpsAsset(
+      baseUri,
+      audioUrl,
+    );
+    if (resolved == null) {
       throw const TtsException(
         TtsExceptionKind.contract,
         'Audio URL origin does not match configured TTS server',

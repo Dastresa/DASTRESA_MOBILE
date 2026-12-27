@@ -7,6 +7,7 @@ import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/widgets/adaptive_content.dart';
 import '../../core/widgets/dastresa_logo.dart';
+import '../about/about_screen.dart';
 import '../magnifier/magnifier_screen.dart';
 import '../settings/settings_screen.dart';
 import 'highlights_tab.dart';
@@ -51,12 +52,18 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
   }
 
+  void _openAbout() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AboutScreen()),
+    );
+  }
+
   Widget _buildBody({
     required bool constrainWidth,
     required bool showMenuButton,
   }) {
     final menuCallback = showMenuButton ? _openDrawer : null;
-    final Widget stack = IndexedStack(
+    final Widget stack = _FadeIndexedStack(
       index: _index,
       children: [
         HomeScreen(
@@ -110,41 +117,51 @@ class _AppShellState extends ConsumerState<AppShell> {
       width: 96,
       color: theme.colorScheme.surfaceContainerLowest,
       child: SafeArea(
-        child: Column(
-          children: [
-            const SizedBox(height: 12),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  const DastresaLogo(size: 36),
-                  const SizedBox(width: 4),
-                  SizedBox(
-                    width: 40,
-                    height: 40,
-                    child: IconButton(
-                      padding: EdgeInsets.zero,
-                      tooltip: strings['reader_menu'],
-                      onPressed: _openDrawer,
-                      icon: const Icon(Icons.menu_rounded, size: 24),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 22),
-            for (var i = 0; i < items.length; i++) ...[
-              _SidebarDestinationTile(
-                icon: items[i].icon,
-                activeIcon: items[i].activeIcon,
-                label: items[i].label,
-                selected: _index == i,
-                onTap: () => _selectTab(i),
-              ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            children: [
               const SizedBox(height: 12),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const DastresaLogo(size: 36),
+                    const SizedBox(width: 4),
+                    SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: IconButton(
+                        padding: EdgeInsets.zero,
+                        tooltip: strings['reader_menu'],
+                        onPressed: _openDrawer,
+                        icon: const Icon(Icons.menu_rounded, size: 24),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
+              for (var i = 0; i < items.length; i++) ...[
+                _SidebarDestinationTile(
+                  icon: items[i].icon,
+                  activeIcon: items[i].activeIcon,
+                  label: items[i].label,
+                  selected: _index == i,
+                  onTap: () => _selectTab(i),
+                ),
+                const SizedBox(height: 12),
+              ],
+              _SidebarDestinationTile(
+                icon: Icons.info_outline_rounded,
+                activeIcon: Icons.info_rounded,
+                label: strings['about_tab'],
+                selected: false,
+                onTap: _openAbout,
+              ),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -219,6 +236,21 @@ class _AppShellState extends ConsumerState<AppShell> {
             onTap: () {
               Navigator.of(context).pop();
               _openMagnifier();
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: ListTile(
+            dense: true,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            leading: const Icon(Icons.info_outline_rounded),
+            title: Text(strings['settings_open_about']),
+            onTap: () {
+              Navigator.of(context).pop();
+              _openAbout();
             },
           ),
         ),
@@ -410,6 +442,63 @@ class _SidebarDestinationTile extends StatelessWidget {
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Preserves lazy tab state via [IndexedStack] while adding a brief 180ms
+/// Material 3 crossfade unless Reduce Motion is enabled.
+class _FadeIndexedStack extends StatefulWidget {
+  const _FadeIndexedStack({
+    required this.index,
+    required this.children,
+  });
+
+  final int index;
+  final List<Widget> children;
+
+  @override
+  State<_FadeIndexedStack> createState() => _FadeIndexedStackState();
+}
+
+class _FadeIndexedStackState extends State<_FadeIndexedStack>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 180),
+    value: 1.0,
+  );
+  late final Animation<double> _opacity = CurvedAnimation(
+    parent: _controller,
+    curve: Curves.easeOutCubic,
+  ).drive(Tween<double>(begin: 0.78, end: 1.0));
+
+  @override
+  void didUpdateWidget(covariant _FadeIndexedStack oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.index != oldWidget.index) {
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _controller.value = 1.0;
+      } else {
+        _controller.forward(from: 0.0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FadeTransition(
+      opacity: _opacity,
+      child: IndexedStack(
+        index: widget.index,
+        children: widget.children,
       ),
     );
   }

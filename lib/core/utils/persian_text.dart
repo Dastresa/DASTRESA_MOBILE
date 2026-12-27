@@ -334,13 +334,13 @@ String repairExtractedPersianText(String input) {
   // start with a closing `»`.
   const latinWords = r'[A-Za-z][A-Za-z0-9.\x27\u2019&/+-]*';
   String reverseLatinWords(String value) =>
-      value.trim().split(RegExp(r'\s+')).reversed.join(' ');
+      value.trim().split(RegExp(r'[ \t]+')).reversed.join(' ');
   text = text.replaceAllMapped(
-    RegExp('\\)\\s*($latinWords(?:\\s+$latinWords)*)\\s*\\)'),
+    RegExp('\\)[ \\t]*($latinWords(?:[ \\t]+$latinWords)*)[ \\t]*\\)'),
     (m) => '(${reverseLatinWords(m[1]!)})',
   );
   text = text.replaceAllMapped(
-    RegExp('\\(\\s*($latinWords(?:\\s+$latinWords)*)\\s*\\('),
+    RegExp('\\([ \\t]*($latinWords(?:[ \\t]+$latinWords)*)[ \\t]*\\('),
     (m) => '(${reverseLatinWords(m[1]!)})',
   );
 

@@ -1,12 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../core/contracts/saved_quote_repository.dart';
 import '../core/contracts/speech_engine.dart';
 import '../core/contracts/summary_provider.dart';
+import '../core/contracts/word_meaning_provider.dart';
 import '../core/models/app_settings.dart';
 import '../core/settings/secure_config_store.dart';
 import '../core/settings/settings_controller.dart';
 import '../core/settings/settings_repository.dart';
+import '../features/dictionary/gemini_word_meaning_client.dart';
+import '../features/highlight/saved_quote_repository.dart';
 import '../features/summary/summary_client.dart';
 import '../features/tts/dastresa_audio_handler.dart';
 import '../features/tts/gradio_tts_client.dart';
@@ -61,4 +65,24 @@ final speechEngineProvider = Provider<SpeechEngine>((ref) {
 
 final summaryProvider = Provider<SummaryProvider>(
   (ref) => DastresaSummaryClient(ref.watch(secureConfigStoreProvider)),
+);
+
+final wordMeaningProvider = Provider<WordMeaningProvider>(
+  (ref) => GeminiWordMeaningClient(ref.watch(secureConfigStoreProvider)),
+);
+
+final savedQuoteRepositoryProvider = Provider<SavedQuoteRepository>((ref) {
+  final repository = SharedPrefsSavedQuoteRepository(
+    ref.watch(sharedPreferencesProvider),
+  );
+  ref.onDispose(repository.dispose);
+  return repository;
+});
+
+final savedQuotesProvider =
+    StateNotifierProvider<SavedQuotesController, AsyncValue<List<SavedQuoteEntry>>>(
+  (ref) => SavedQuotesController(
+    ref.watch(savedQuoteRepositoryProvider),
+    () => ref.read(settingsControllerProvider).recentDocuments,
+  ),
 );

@@ -454,6 +454,7 @@ class PdfOcrSelectionBar extends StatelessWidget {
     required this.onCustomColor,
     required this.onSave,
     required this.onCancel,
+    this.onLookupMeaning,
   });
 
   final AppStrings strings;
@@ -463,6 +464,7 @@ class PdfOcrSelectionBar extends StatelessWidget {
   final VoidCallback onCustomColor;
   final VoidCallback onSave;
   final VoidCallback onCancel;
+  final VoidCallback? onLookupMeaning;
 
   @override
   Widget build(BuildContext context) {
@@ -495,6 +497,18 @@ class PdfOcrSelectionBar extends StatelessWidget {
                           style: theme.textTheme.bodyMedium,
                         ),
                       ),
+                      if (onLookupMeaning != null && preview.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: onLookupMeaning,
+                          icon: const Icon(
+                            Icons.auto_awesome_rounded,
+                            size: 16,
+                          ),
+                          label: Text(strings['word_meaning_action']),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
                       IconButton(
                         tooltip: strings['cancel'],
                         onPressed: onCancel,

@@ -77,6 +77,7 @@ class ReflowView extends StatefulWidget {
     this.topPadding = 20,
     this.bottomPadding = 140,
     this.onCreateHighlight,
+    this.onLookupWord,
   });
 
   final String text;
@@ -86,6 +87,7 @@ class ReflowView extends StatefulWidget {
   final double topPadding;
   final double bottomPadding;
   final ValueChanged<String>? onCreateHighlight;
+  final void Function(String word, Offset globalAnchor)? onLookupWord;
 
   @override
   State<ReflowView> createState() => _ReflowViewState();
@@ -209,39 +211,57 @@ class _ReflowViewState extends State<ReflowView> {
                       )
                     : null,
               ),
-              child: SelectableText(
-                paragraph.text,
-                textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
-                textAlign: TextAlign.start,
-                style: bodyStyle,
-                contextMenuBuilder: (context, editableTextState) {
-                  final items = List<ContextMenuButtonItem>.from(
-                    editableTextState.contextMenuButtonItems,
-                  );
-                  final value = editableTextState.textEditingValue;
-                  final selection = value.selection;
-                  if (widget.onCreateHighlight != null &&
-                      selection.isValid &&
-                      !selection.isCollapsed) {
-                    final selected = selection.textInside(value.text).trim();
-                    if (selected.isNotEmpty) {
-                      items.insert(
-                        0,
-                        ContextMenuButtonItem(
-                          label: strings['highlight_create'],
-                          onPressed: () {
-                            ContextMenuController.removeAny();
-                            widget.onCreateHighlight!(selected);
-                          },
-                        ),
-                      );
+              child: MouseRegion(
+                cursor: SystemMouseCursors.text,
+                child: SelectableText(
+                  paragraph.text,
+                  textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+                  textAlign: TextAlign.start,
+                  style: bodyStyle,
+                  contextMenuBuilder: (context, editableTextState) {
+                    final items = List<ContextMenuButtonItem>.from(
+                      editableTextState.contextMenuButtonItems,
+                    );
+                    final value = editableTextState.textEditingValue;
+                    final selection = value.selection;
+                    if (selection.isValid && !selection.isCollapsed) {
+                      final selected =
+                          selection.textInside(value.text).trim();
+                      if (selected.isNotEmpty) {
+                        if (widget.onCreateHighlight != null) {
+                          items.insert(
+                            0,
+                            ContextMenuButtonItem(
+                              label: strings['highlight_create'],
+                              onPressed: () {
+                                ContextMenuController.removeAny();
+                                widget.onCreateHighlight!(selected);
+                              },
+                            ),
+                          );
+                        }
+                        if (widget.onLookupWord != null) {
+                          final anchor =
+                              editableTextState.contextMenuAnchors.primaryAnchor;
+                          items.insert(
+                            0,
+                            ContextMenuButtonItem(
+                              label: strings['word_meaning_action'],
+                              onPressed: () {
+                                ContextMenuController.removeAny();
+                                widget.onLookupWord!(selected, anchor);
+                              },
+                            ),
+                          );
+                        }
+                      }
                     }
-                  }
-                  return AdaptiveTextSelectionToolbar.buttonItems(
-                    anchors: editableTextState.contextMenuAnchors,
-                    buttonItems: items,
-                  );
-                },
+                    return AdaptiveTextSelectionToolbar.buttonItems(
+                      anchors: editableTextState.contextMenuAnchors,
+                      buttonItems: items,
+                    );
+                  },
+                ),
               ),
             );
           },

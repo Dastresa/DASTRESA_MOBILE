@@ -35,6 +35,9 @@ windows/flutter/ephemeral/
 # Secrets and local configuration
 .env
 .env.*
+dart_defines.json
+dart_defines.*.json
+secrets.json
 *.keystore
 *.jks
 google-services.json

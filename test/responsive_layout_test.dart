@@ -68,7 +68,7 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('stacks hub actions on narrow phones and large text',
+    testWidgets('stacks header actions cleanly on narrow phones and large text',
         (tester) async {
       await _pumpShell(
         tester,
@@ -77,39 +77,44 @@ void main() {
       );
 
       expect(find.byType(NavigationBar), findsOneWidget);
+      expect(find.text('کتابخانه من'), findsOneWidget);
+      expect(find.text('باز کردن PDF'), findsOneWidget);
+      expect(tester.takeException(), isNull);
 
-      final mainList = find.byType(Scrollable).first;
-      await tester.scrollUntilVisible(
-        find.text('ذره‌بین متن'),
-        160,
-        scrollable: mainList,
-      );
+      await tester.tap(find.byIcon(Icons.menu_rounded).first);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NavigationDrawer), findsOneWidget);
       expect(find.text('ذره‌بین متن'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text('بدون حساب، بدون تبلیغ، بدون ردیابی'),
-        240,
-        scrollable: mainList,
-      );
+      expect(find.text('بدون حساب، بدون تبلیغ، بدون ردیابی'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('shows a persistent NavigationRail on medium windows',
+    testWidgets('shows persistent sidebar and AdaptiveContent on medium windows',
         (tester) async {
       await _pumpShell(tester, size: const Size(700, 900));
 
-      expect(find.byType(NavigationRail), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.byType(NavigationDrawer), findsNothing);
+      expect(find.byType(AdaptiveContent), findsOneWidget);
+      expect(find.text('خانه'), findsOneWidget);
+      expect(find.text('کتابخانه'), findsOneWidget);
+      expect(find.text('گزیده‌ها'), findsOneWidget);
+      expect(find.text('تنظیمات'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('shows a persistent NavigationDrawer on expanded windows',
+    testWidgets('opens modal NavigationDrawer from sidebar on expanded windows',
         (tester) async {
       await _pumpShell(tester, size: const Size(1000, 900));
 
-      expect(find.byType(NavigationDrawer), findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
-      expect(find.byType(NavigationRail), findsNothing);
+      expect(find.byType(AdaptiveContent), findsOneWidget);
+      expect(find.byType(NavigationDrawer), findsNothing);
+
+      await tester.tap(find.byIcon(Icons.menu_rounded).first);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NavigationDrawer), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 

@@ -119,12 +119,12 @@ class PdfHighlightStore {
 
   static String storageKey(String documentId) => '$keyPrefix$documentId';
 
-  static Future<List<PdfHighlight>> loadAll() async {
-    final prefs = await SharedPreferences.getInstance();
+  static Future<List<PdfHighlight>> loadAll({SharedPreferences? prefs}) async {
+    final store = prefs ?? await SharedPreferences.getInstance();
     final result = <PdfHighlight>[];
-    for (final key in prefs.getKeys()) {
+    for (final key in store.getKeys()) {
       if (!key.startsWith(keyPrefix)) continue;
-      final raw = prefs.getString(key);
+      final raw = store.getString(key);
       if (raw == null || raw.isEmpty) continue;
       try {
         final decoded = jsonDecode(raw);
@@ -147,9 +147,12 @@ class PdfHighlightStore {
     return result;
   }
 
-  static Future<List<PdfHighlight>> loadForDocument(String documentId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(storageKey(documentId));
+  static Future<List<PdfHighlight>> loadForDocument(
+    String documentId, {
+    SharedPreferences? prefs,
+  }) async {
+    final store = prefs ?? await SharedPreferences.getInstance();
+    final raw = store.getString(storageKey(documentId));
     if (raw == null || raw.isEmpty) return [];
     try {
       final decoded = jsonDecode(raw);
@@ -172,16 +175,19 @@ class PdfHighlightStore {
     }
   }
 
-  static Future<void> save(PdfHighlight highlight) async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = await loadForDocument(highlight.documentId);
+  static Future<void> save(
+    PdfHighlight highlight, {
+    SharedPreferences? prefs,
+  }) async {
+    final store = prefs ?? await SharedPreferences.getInstance();
+    final list = await loadForDocument(highlight.documentId, prefs: store);
     final index = list.indexWhere((item) => item.id == highlight.id);
     if (index >= 0) {
       list[index] = highlight;
     } else {
       list.add(highlight);
     }
-    final ok = await prefs.setString(
+    final ok = await store.setString(
       storageKey(highlight.documentId),
       jsonEncode([for (final item in list) item.toJson()]),
     );
@@ -189,11 +195,15 @@ class PdfHighlightStore {
     revision.value++;
   }
 
-  static Future<void> delete(String documentId, String highlightId) async {
-    final prefs = await SharedPreferences.getInstance();
-    final list = await loadForDocument(documentId);
+  static Future<void> delete(
+    String documentId,
+    String highlightId, {
+    SharedPreferences? prefs,
+  }) async {
+    final store = prefs ?? await SharedPreferences.getInstance();
+    final list = await loadForDocument(documentId, prefs: store);
     list.removeWhere((item) => item.id == highlightId);
-    final ok = await prefs.setString(
+    final ok = await store.setString(
       storageKey(documentId),
       jsonEncode([for (final item in list) item.toJson()]),
     );
