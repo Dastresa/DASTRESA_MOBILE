@@ -294,6 +294,36 @@ const Map<String, String> _faStrings = {
   'library_tab': 'کتابخانه',
   'highlights_tab': 'گزیده‌ها',
   'magnifier_tab': 'ذره‌بین',
+  'about_title': 'درباره دسترسا',
+  'about_intro':
+      'دسترسا موبایل، ساخته نجینو، یک همراه آرام و دسترس‌پذیر برای مطالعه کتاب‌ها و اسناد PDF است. این برنامه بدون حساب کاربری، تبلیغات و ردیاب طراحی شده تا تمرکز و حریم خصوصی شما حفظ شود.',
+  'about_permissions_title': 'دسترسی‌ها و مجوزهای برنامه',
+  'about_permissions_subtitle':
+      'دسترسا فقط زمانی از هر دسترسی استفاده می‌کند که خودتان قابلیت مربوط به آن را به کار ببرید:',
+  'about_perm_files_title': 'فایل‌ها و اسناد PDF',
+  'about_perm_files_body':
+      'دسترسا دسترسی دائمی به تمام حافظه گوشی ندارد و تنها همان فایل PDF را باز می‌کند که از انتخابگر فایل یا بخش اشتراک‌گذاری برگزینید.',
+  'about_perm_camera_title': 'دوربین (فقط برای ذره‌بین)',
+  'about_perm_camera_body':
+      'فقط هنگام باز کردن «ذره‌بین متن» برای بزرگ‌نمایی و تشخیص متن صفحات چاپی فعال می‌شود و هیچ تصویری به‌طور خودکار ذخیره یا ارسال نمی‌گردد.',
+  'about_perm_network_title': 'اینترنت (اختیاری)',
+  'about_perm_network_body':
+      'مطالعه و بزرگ‌نمایی PDF کاملاً آفلاین انجام می‌شود. اینترنت فقط برای خوانش صوتی آنلاین، خلاصه‌سازی متن یا فرهنگ لغت Gemini با کلید API شخصی شما کاربرد دارد.',
+  'about_perm_audio_title': 'پخش صدا در پس‌زمینه',
+  'about_perm_audio_body':
+      'برای ادامه خوانش صوتی هنگام خاموش بودن صفحه و نمایش کنترل‌های پخش در اعلان سیستم استفاده می‌شود.',
+  'about_perm_privacy_title': 'امنیت کلیدها و قفل تنظیمات',
+  'about_perm_privacy_body':
+      'کلیدهای API و کد پین محافظ تنظیمات به‌صورت رمزگذاری‌شده فقط روی دستگاه ذخیره می‌شوند و صفحات ورود رمز از اسکرین‌شات محافظت می‌گردند.',
+  'about_accessibility_title': 'امکانات دسترس‌پذیری مطالعه',
+  'about_accessibility_body':
+      'شامل پروفایل‌های آماده برای حساسیت نوری، دیسلکسیا، اوتیسم/ADHD و کم‌بینایی، نمای متن روان با تغییر فونت و فاصله خطوط، خط‌کش مطالعه، کارت نقل‌قول و خوانش صوتی فارسی.',
+  'about_website_title': 'سایت اصلی دسترسا',
+  'about_website_desc':
+      'برای آشنایی بیشتر با نسخه وب، افزونه مرورگر و راهنمای دسترسا به وب‌سایت رسمی سر بزنید.',
+  'about_open_website': 'مشاهده سایت اصلی dastresa.ir',
+  'about_open_link_failed': 'باز کردن لینک در مرورگر انجام نشد.',
+  'settings_open_about': 'درباره ما و توضیح دسترسی‌ها',
 };
 
 const Map<String, String> _enStrings = {
@@ -566,4 +596,34 @@ const Map<String, String> _enStrings = {
   'library_tab': 'Library',
   'highlights_tab': 'Highlights',
   'magnifier_tab': 'Magnifier',
+  'about_title': 'About Dastresa',
+  'about_intro':
+      'Dastresa Mobile by Najino is a calm, accessible companion for reading PDF books and documents. It is built with no user accounts, ads, or trackers to protect your focus and privacy.',
+  'about_permissions_title': 'App Permissions & Access',
+  'about_permissions_subtitle':
+      'Dastresa only uses each permission when you actively use its corresponding feature:',
+  'about_perm_files_title': 'Files & PDF documents',
+  'about_perm_files_body':
+      'Dastresa does not scan your entire storage; it only opens the specific PDF files you choose via the file picker or share sheet.',
+  'about_perm_camera_title': 'Camera (Magnifier only)',
+  'about_perm_camera_body':
+      'Used strictly while Text Magnifier is open to zoom and extract text from printed pages. No camera photos are saved or uploaded automatically.',
+  'about_perm_network_title': 'Internet (Optional)',
+  'about_perm_network_body':
+      'PDF reading and magnification work fully offline. Internet is used only if you invoke online neural voice, AI summarization, or Gemini word lookup with your own API key.',
+  'about_perm_audio_title': 'Background audio playback',
+  'about_perm_audio_body':
+      'Allows voice reading to keep playing when the screen locks and provides system media notification controls.',
+  'about_perm_privacy_title': 'Local key & PIN protection',
+  'about_perm_privacy_body':
+      'API keys and your caregiver PIN stay encrypted on your device, and PIN/settings screens are shielded against screenshots.',
+  'about_accessibility_title': 'Reading Accessibility Features',
+  'about_accessibility_body':
+      'Includes tailored reading profiles (light sensitivity, dyslexia, autism/ADHD, low vision), reflow reading with custom spacing and fonts, reading ruler, quote cards, and Persian voice reading.',
+  'about_website_title': 'Official Dastresa Website',
+  'about_website_desc':
+      'Visit the official website to explore Dastresa web tools, browser extension, and accessibility guides.',
+  'about_open_website': 'Visit dastresa.ir',
+  'about_open_link_failed': 'Could not open the link in a browser.',
+  'settings_open_about': 'About Us & Permissions',
 };

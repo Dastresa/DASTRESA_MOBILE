@@ -14,6 +14,7 @@ import '../../core/platform/launcher_service.dart';
 import '../../core/platform/screen_security_service.dart';
 import '../../core/settings/secure_config_store.dart';
 import '../../core/widgets/adaptive_content.dart';
+import '../about/about_screen.dart';
 import 'pin_field.dart';
 
 /// Verifies the optional caregiver PIN before opening or switching to Settings.
@@ -933,14 +934,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         '${strings['settings_version']}: ${AppConfig.appVersion}',
                         style: theme.textTheme.bodySmall,
                       ),
-                      const SizedBox(height: 8),
-                      TextButton.icon(
-                        onPressed: () => launchUrl(
-                          Uri.parse(AppConfig.privacyPolicyUrl),
-                          mode: LaunchMode.externalApplication,
-                        ),
-                        icon: const Icon(Icons.open_in_new_rounded),
-                        label: Text(strings['settings_privacy']),
+                      const SizedBox(height: 12),
+                      Wrap(
+                        spacing: 10,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => const AboutScreen(),
+                                ),
+                              );
+                            },
+                            icon: const Icon(Icons.verified_user_outlined),
+                            label: Text(strings['settings_open_about']),
+                          ),
+                          FilledButton.tonalIcon(
+                            onPressed: () => launchUrl(
+                              Uri.parse(AppConfig.websiteUrl),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                            icon: const Icon(Icons.public_rounded),
+                            label: Text(strings['about_open_website']),
+                          ),
+                          TextButton.icon(
+                            onPressed: () => launchUrl(
+                              Uri.parse(AppConfig.privacyPolicyUrl),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                            icon: const Icon(Icons.open_in_new_rounded),
+                            label: Text(strings['settings_privacy']),
+                          ),
+                        ],
                       ),
                     ],
                   ),

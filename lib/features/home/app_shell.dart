@@ -7,6 +7,7 @@ import '../../core/models/accessibility_profile.dart';
 import '../../core/models/app_settings.dart';
 import '../../core/widgets/adaptive_content.dart';
 import '../../core/widgets/dastresa_logo.dart';
+import '../about/about_screen.dart';
 import '../magnifier/magnifier_screen.dart';
 import '../settings/settings_screen.dart';
 import 'highlights_tab.dart';
@@ -48,6 +49,12 @@ class _AppShellState extends ConsumerState<AppShell> {
   void _openMagnifier() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const MagnifierScreen()),
+    );
+  }
+
+  void _openAbout() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const AboutScreen()),
     );
   }
 
@@ -219,6 +226,21 @@ class _AppShellState extends ConsumerState<AppShell> {
             onTap: () {
               Navigator.of(context).pop();
               _openMagnifier();
+            },
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: ListTile(
+            dense: true,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            leading: const Icon(Icons.info_outline_rounded),
+            title: Text(strings['settings_open_about']),
+            onTap: () {
+              Navigator.of(context).pop();
+              _openAbout();
             },
           ),
         ),
