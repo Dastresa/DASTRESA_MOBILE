@@ -34,7 +34,7 @@ class AppConfig {
 
   /// Official Google Gemini REST API origin for optional in-reader word lookup.
   static const String geminiBaseUrl = 'https://generativelanguage.googleapis.com';
-  static const String geminiModel = 'gemini-2.5-flash';
+  static const String geminiModel = 'gemini-3.5-flash-lite';
   static const String geminiApiKey =
       String.fromEnvironment('GEMINI_API_KEY', defaultValue: '');
 

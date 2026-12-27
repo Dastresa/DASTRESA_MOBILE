@@ -207,7 +207,7 @@ class GeminiWordMeaningClient implements WordMeaningProvider {
     if (parts is! List) return '';
     final buffer = StringBuffer();
     for (final part in parts) {
-      if (part is Map && part['text'] is String) {
+      if (part is Map && part['thought'] != true && part['text'] is String) {
         final piece = (part['text'] as String).trim();
         if (piece.isNotEmpty) {
           if (buffer.isNotEmpty) buffer.writeln();

@@ -104,7 +104,7 @@ void main() {
       expect(adapter.lastRequest?.queryParameters, isEmpty);
       expect(
         adapter.lastRequest?.path,
-        '/v1beta/models/gemini-2.5-flash:generateContent',
+        '/v1beta/models/gemini-3.5-flash-lite:generateContent',
       );
 
       // Second lookup of same word+context hits in-memory cache cleanly.
